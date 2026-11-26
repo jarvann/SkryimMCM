@@ -5779,6 +5779,10 @@
             {
               "datetime": "2026-11-23T16:50",
               "note": "Moved from 1.6 to 1.7 (Cory agreed 2026-11-23): polish."
+            },
+            {
+              "datetime": "2026-11-26T12:35",
+              "note": "DutchiesCanadian followed up: ReSaver++ has an in-game helper (ReSaverHelper.dll, SKSE; completes quests and refreshes the journal in the running game). Not needed by SkyLink, which already does both in game; the CLI cleaning stays the part to add. Replied on Nexus that it moved to 1.7."
             }
           ],
           "targetRelease": "1.7",
@@ -7593,6 +7597,22 @@
             "INFRA-025",
             "FEAT-299"
           ]
+        },
+        {
+          "id": "BUG-150",
+          "type": "bug",
+          "status": "planned",
+          "priority": "medium",
+          "title": "A client at a different elevation than Skyrim gets 'plugin isn't answering' instead of the real cause",
+          "description": "demongoat on Nexus (2026-11-21): 'never mind I needed to elevate the chatgpt client'. When Skyrim (or SKSE, or the mod manager that starts it) runs as administrator, the pipe it creates (PipeServer.cpp, CreateNamedPipeA with no security attributes) carries a high-integrity label, so a normal client is refused. PipeClient.TryConnectAsync catches the UnauthorizedAccessException with every other exception and returns false, so DescribeConnectFailure says the plugin isn't answering. Proposed: catch UnauthorizedAccessException separately and say Skyrim is running as administrator and this client isn't; run both normally (recommended) or both as administrator. CheckConnection reports the same. Not proposed: lowering the pipe's integrity label, which would let any non-elevated program drive an elevated game. Server-only change.",
+          "history": [
+            {
+              "datetime": "2026-11-26T12:40",
+              "note": "Found reviewing Nexus comments; reply posted to demongoat. Estimate 1-2 human hours; Claude ~15-20 min, ~0.1M tokens."
+            }
+          ],
+          "targetRelease": "1.7",
+          "dependsOn": []
         }
       ]
     }
