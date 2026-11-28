@@ -11,6 +11,7 @@
 #include "ScriptStats.h"
 #include "BlueprintManager.h"
 #include "UtilityManager.h"
+#include "BehaviourManager.h"
 
 #include <SKSE/SKSE.h>
 
@@ -302,6 +303,17 @@ namespace SkyrimMCP::Protocol {
             std::string at = params.value("at", std::string());
             return GameThread(id, [ref, at]() { return NPCManager::SetHome(ref, at); });
         };
+        // FEAT-295: a made character's routine (BehaviourManager).
+        registry["behaviour_place"] = [](const std::string& id, const json& params) {
+            return GameThread(id, [params]() { return BehaviourManager::Place(params); });
+        };
+        registry["apply_behaviour"] = [](const std::string& id, const json& params) {
+            std::string ref = params.value("refId", std::string());
+            json plan = params.value("plan", json::object());
+            return GameThread(id, [ref, plan]() { return BehaviourManager::Apply(ref, plan); });
+        };
+        formIdParam("clear_behaviour", "refId", [](const std::string& r) { return BehaviourManager::Clear(r); });
+        formIdParam("behaviour_status", "refId", [](const std::string& r) { return BehaviourManager::Status(r); });
         registry["find_open_space"] = [](const std::string& id, const json& params) {
             float radius = params.value("radius", 2000.0f), size = params.value("size", 1200.0f);
             return GameThread(id, [radius, size]() { return WorldManager::FindOpenSpace(radius, size); });

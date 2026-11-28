@@ -722,7 +722,13 @@ public partial class CharacterTools
                     try { if (File.Exists(file)) File.Delete(file); } catch (Exception) { }
             }
         }
-        if (r?["error"] == null && SlotRegistry.SlotForRef(id) is int slotIndex) SlotRegistry.Release(slotIndex);
+        if (r?["error"] == null && SlotRegistry.SlotForRef(id) is int slotIndex)
+        {
+            // FEAT-295: the markers SkyLink placed for their routine go with them.
+            if (SlotRegistry.Load()[slotIndex.ToString()]?["behaviour"]?["markers"] is JsonArray markers)
+                await RemoveMarkers(markers.Select(m => m?.ToString()).OfType<string>().ToList());
+            SlotRegistry.Release(slotIndex);
+        }
         if (dismissed != null && r is JsonObject reply) reply["dismissed"] = dismissed;
         // BUG-144 (GOG, 2026-11-25): deleted in the same instant the game was still moving the character, and crashed. Switched off
         // first; deleted once the game has let go of it (a few seconds, and the next removal waits behind this one).
