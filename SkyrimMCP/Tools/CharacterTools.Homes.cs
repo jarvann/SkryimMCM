@@ -645,7 +645,7 @@ public partial class CharacterTools
                     {
                         error = $"The player doesn't own {home.Trim()}, so the spouse can't move there. Nothing was changed.",
                         ownedHouses = ownedList.Select(o => o["name"]?.ToString()).ToList(),
-                        note = ownedList.Count == 0 ? "She owns no house yet: a SkyLink home ('skylink' with at) is the other way." : null,
+                        note = ownedList.Count == 0 ? "The player owns no house yet: a SkyLink home ('skylink' with at) is the other way." : null,
                     };
                 // The game's own move: clears every house alias and puts the spouse in this one, whose package keeps them there.
                 var moved = await _pipe.SendRequestAsync("call_papyrus_function", new JsonObject

@@ -36,7 +36,7 @@ public class UtilityTools : ToolBase
         {
             var blockers = (o["moveBlockers"] as JsonArray ?? new JsonArray()).Select(b => b?.ToString() ?? "")
                 .Where(b => !b.Contains("in the air")).ToList();
-            blockers.Insert(0, "she is in an OStim scene: wait until it ends");
+            blockers.Insert(0, "the player is in an OStim scene: wait until it ends");
             o["moveBlockers"] = new JsonArray(blockers.Select(b => (JsonNode?)JsonValue.Create(b)).ToArray());
             o["canMovePlayer"] = false;
         }
@@ -49,7 +49,7 @@ public class UtilityTools : ToolBase
             o["canMovePlayer"] = false;
             o["mcmRecorder"] = mcm;
         }
-        o["safeMeans"] = "safe: reads and simple changes can run. Moving her, captures and face edits have stricter rules: see " +
+        o["safeMeans"] = "safe: reads and simple changes can run. Moving the player, captures and face edits have stricter rules: see " +
                          "canMovePlayer, or pass action.";
         if (string.IsNullOrWhiteSpace(action)) return DeserializeResponse(o);
         // FEAT-260: answer for one kind of action, the way that action's tools decide.

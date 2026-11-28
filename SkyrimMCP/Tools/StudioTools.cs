@@ -18,8 +18,8 @@ public class StudioTools : ToolBase
     private static string StateFile => Path.Combine(SkyLinkSettings.Folder, "studio.json");
 
     [McpServerTool]
-    [Description("Light the player's face with a fixed studio setup for captures: a key light at her front-right, a fill light at " +
-        "her front-left and a rim light behind, placed around her head and kept with her. preset: neutral (white, even on both " +
+    [Description("Light the player's face with a fixed studio setup for captures: a key light at their front-right, a fill light at " +
+        "their front-left and a rim light behind, placed around their head and kept with them. preset: neutral (white, even on both " +
         "sides: use it for measuring, default), portrait (strong key, soft fill: for looks, trips the one-sided-light warning), warm " +
         "(indoor), daylight (warm key, cool fill), soft (key and fill equal), or off to remove them. intensity scales all three " +
         "(default 1). The lights are engine lights, not objects: nothing is saved, and they go away on a cell change or load. They " +
@@ -40,11 +40,11 @@ public class StudioTools : ToolBase
     private const int WaitSeconds = 20;
 
     [McpServerTool]
-    [Description("Take the player to a studio: marks her exact spot and facing (a marker in the world), then moves her to an interior " +
-        "cell by editor ID (default QASmoke, the developers' test hall: fixed indoor light, no sun or weather). Once she has arrived " +
+    [Description("Take the player to a studio: marks their exact spot and facing (a marker in the world), then moves them to an interior " +
+        "cell by editor ID (default QASmoke, the developers' test hall: fixed indoor light, no sun or weather). Once the player has arrived " +
         "it rebuilds the face tint (a cell change can leave it flat) and turns on the studio lights (preset as StudioLights; 'off' " +
         "for none). If the loading screen takes longer than about 20 seconds the reply says 'moving': call StudioStatus to finish. " +
-        "Followers may come along. Save the game first. Refused in combat or while already in the studio. StudioReturn brings her back.")]
+        "Followers may come along. Save the game first. Refused in combat or while already in the studio. StudioReturn brings them back.")]
     public async Task<object> StudioGo(string cell = "QASmoke", string preset = "neutral", double intensity = 1.0)
     {
         if (await SafetyBlock("move", null) is string gateReason) return new { error = gateReason };  // FEAT-260
@@ -91,12 +91,12 @@ public class StudioTools : ToolBase
             finished["moveNote"] = goNote;
             return DeserializeResponse(finished);
         }
-        catch (Exception ex) { return new { error = "StudioGo: " + ex.Message, next = "Call StudioStatus to see where she is." }; }
+        catch (Exception ex) { return new { error = "StudioGo: " + ex.Message, next = "Call StudioStatus to see where the player is." }; }
     }
 
     [McpServerTool]
     [Description("Bring the player back from the studio to the exact spot and facing StudioGo marked: removes the studio lights, moves " +
-        "her, rebuilds the face tint and deletes the marker once she is back. If the loading screen takes longer than about 20 " +
+        "them, rebuilds the face tint and deletes the marker once they are back. If the loading screen takes longer than about 20 " +
         "seconds the reply says 'moving': call StudioStatus to finish. markerId: only when no trip is on record (a lost StudioGo " +
         "reply); without it, the reply lists the candidate markers.")]
     public async Task<object> StudioReturn(string? markerId = null)
@@ -114,7 +114,7 @@ public class StudioTools : ToolBase
                 return DeserializeResponse(new JsonObject
                 {
                     ["error"] = "No studio trip on record. Markers placed at run time, newest first, are listed below: check the cell " +
-                                "and position against where she was, then call StudioReturn(markerId).",
+                                "and position against where the player was, then call StudioReturn(markerId).",
                     ["candidates"] = found?["markers"]?.DeepClone(),
                 });
             }
@@ -141,12 +141,12 @@ public class StudioTools : ToolBase
             finished["moveNote"] = backNote;
             return DeserializeResponse(finished);
         }
-        catch (Exception ex) { return new { error = "StudioReturn: " + ex.Message, next = "Call StudioStatus to see where she is." }; }
+        catch (Exception ex) { return new { error = "StudioReturn: " + ex.Message, next = "Call StudioStatus to see where the player is." }; }
     }
 
     [McpServerTool]
     [Description("Where the studio trip stands: the player's cell, the studio lights and preset, the marker of the starting spot. If a " +
-        "StudioGo or StudioReturn reply said 'moving', this finishes it once she has arrived (face rebuild, lights, marker clean-up); " +
+        "StudioGo or StudioReturn reply said 'moving', this finishes it once the player has arrived (face rebuild, lights, marker clean-up); " +
         "a trip that never left is cleared. With no trip on, lists the run-time markers SkyLink placed (showAllMarkers for every " +
         "XMarker placed at run time, including other mods'); deleteMarker removes one of SkyLink's after asking the player " +
         "(another mod's needs force=true; one marker that follows the player belongs to another mod).")]
@@ -301,7 +301,7 @@ public class StudioTools : ToolBase
                 SaveState(new JsonObject());
                 result["returned"] = true;
                 result["to"] = state["markedCell"]?.DeepClone();
-                result["note"] = "Back where she started.";
+                result["note"] = "Back where the player started.";
             }
             catch (Exception ex) { result["cleanup"] = "Marker not deleted yet: " + ex.Message + ". Call StudioStatus again."; }
         }

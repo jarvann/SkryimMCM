@@ -321,7 +321,7 @@ namespace SkyrimMCP::BlueprintManager {
             json equipReport = {{"items", planned}, {"alreadyEquipped", alreadyEquipped.size()}, {"unresolved", unresolved}};
             if (!spellsSkipped.empty()) {
                 equipReport["spellsNotKnown"] = spellsSkipped;
-                equipReport["spellNote"] = "Spells aren't restored by the blueprint; these weren't equipped because she doesn't know them.";
+                equipReport["spellNote"] = "Spells aren't restored by the blueprint; these weren't equipped because the player doesn't know them.";
             }
             if (!dryRun && !toEquip.empty()) {
                 auto r = InventoryManager::EquipItems(toEquip, "", false);
