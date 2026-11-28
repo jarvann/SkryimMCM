@@ -856,8 +856,10 @@ public class UtilityTools : ToolBase
 
     [McpServerTool]
     [Description("Set one SkyLink setting (see GetSkyLinkSettings for the list): skyrimPath, dataPath, mo2Path, mo2Profile, " +
-        "resaverPath, resaverppPath, creationKitPath, faceFxWrapperPath, xeditPath, lootPath, notifications (off / normal / verbose), extraConfigFolders (comma-separated folders), or dismissMessageBoxes (adds one piece of " +
-        "a message box's text, with the player's agreement). An empty value removes the setting. Folders must exist. " +
+        "resaverPath, resaverppPath, creationKitPath, faceFxWrapperPath, xeditPath, lootPath, notifications (off / normal / verbose), extraConfigFolders (comma-separated folders), dismissMessageBoxes (adds one piece of " +
+        "a message box's text, with the player's agreement), toolSet (full, core, or core plus groups: fewer tools for small models; next start), " +
+        "replyTokenLimit (tokens above which a reply is held; 0 never) or clientForms (false: no client question forms). " +
+        "An empty value removes the setting. Folders must exist. " +
         "Use this for MO2 or Wabbajack setups where config files aren't in the game's own Data folder.")]
     public Task<object> SetSkyLinkSetting(string key, string? value = null)
     {
@@ -865,9 +867,11 @@ public class UtilityTools : ToolBase
             return Task.FromResult<object>(new { error = $"Unknown setting '{key}'. Known: {string.Join(", ", SkyLinkSettings.Known.Keys)}" });
 
         var settings = SkyLinkSettings.Load();
+        string? note = null;
         if (string.IsNullOrWhiteSpace(value))
         {
             settings.Remove(key);
+            if (key == "toolSet") note = "The full tool set from the next start: restart the AI client.";
         }
         else if (key == "extraConfigFolders")
         {
@@ -896,6 +900,32 @@ public class UtilityTools : ToolBase
         else if (key == "mo2Profile")
         {
             settings[key] = value.Trim();
+        }
+        else if (key == "toolSet")
+        {
+            // FEAT-298: checked against the tools there are; it applies from the next server start.
+            var all = ToolProfiles.SchemaTokens.Keys.ToList();
+            var keep = ToolProfiles.Resolve(value, all, out var unknown);
+            if (unknown.Count > 0)
+                return Task.FromResult<object>(new { error = $"No set, group or tool called {string.Join(", ", unknown)}. Sets: full, core. Groups: " +
+                    string.Join(", ", ToolProfiles.Groups.Values.Distinct().Order()) + "." });
+            settings[key] = value.Trim();
+            var tokens = ToolProfiles.SchemaTotal(keep ?? (IEnumerable<string>)all);
+            note = Environment.GetEnvironmentVariable("SKYLINK_TOOLS") is { Length: > 0 } env
+                ? $"The SKYLINK_TOOLS variable ('{env}') is set for this server and wins over toolSet: change or remove it in the AI client's config (or the launcher's --tools)."
+                : $"{keep?.Count ?? all.Count} tools, about {tokens:N0} schema tokens, from the next start: restart the AI client (Claude Desktop: quit from the tray and reopen).";
+        }
+        else if (key == "replyTokenLimit")
+        {
+            if (!int.TryParse(value.Trim(), out var limit) || limit < 0 || (limit > 0 && limit < 1000))
+                return Task.FromResult<object>(new { error = "replyTokenLimit is a number of tokens: 0 (never hold) or 1000 and up." });
+            settings[key] = limit;
+        }
+        else if (key == "clientForms")
+        {
+            if (value.Trim().ToLowerInvariant() is not ("true" or "false"))
+                return Task.FromResult<object>(new { error = "clientForms is true or false." });
+            settings[key] = value.Trim().Equals("true", StringComparison.OrdinalIgnoreCase);
         }
         else
         {
@@ -932,6 +962,7 @@ public class UtilityTools : ToolBase
             file = SkyLinkSettings.FilePath,
             forGame = forGame ?? "Skyrim Special Edition (default: no game connected yet)",
             warning = forGame == null ? "No game has connected since the server started, so this went to the Steam game's settings. For the GOG game, start it first and set it again." : null,
+            note,
         });
     }
 

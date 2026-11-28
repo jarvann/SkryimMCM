@@ -8,7 +8,7 @@ namespace SkyrimMCP;
 // parameter and lists the valid ones, before the tool runs; and an error that escapes a tool with an empty message gets one.
 internal static class ToolParameterCheck
 {
-    static readonly Dictionary<string, string[]> Parameters = Build();
+    internal static readonly Dictionary<string, string[]> Parameters = Build();
 
     static Dictionary<string, string[]> Build()
     {
