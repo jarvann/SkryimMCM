@@ -181,7 +181,13 @@ public partial class CharacterTools
         foreach (var m in markers)
         {
             try { await _pipe.SendRequestAsync("remove_object", new JsonObject { ["refId"] = m }); n++; }
-            catch (McpException ex) { Console.Error.WriteLine($"FEAT-295: marker {m} not removed: {ex.Message}"); }
+            catch (McpException ex)
+            {
+                // Steam test 2026-11-28: markersRemoved said 0 when the marker was gone (cleared with the routine first). A marker
+                // that no longer exists counts as removed.
+                if (!await InThisGame(m)) n++;
+                else Console.Error.WriteLine($"FEAT-295: marker {m} not removed: {ex.Message}");
+            }
         }
         return n;
     }
