@@ -8,6 +8,11 @@
 #include <cctype>
 #include <format>
 
+// windows.h (via SKSE) defines GetObject as GetObjectA, which hides BGSDefaultObjectManager::GetObject.
+#ifdef GetObject
+#undef GetObject
+#endif
+
 namespace SkyrimMCP::VoicePlayback {
 
     using json = nlohmann::json;
