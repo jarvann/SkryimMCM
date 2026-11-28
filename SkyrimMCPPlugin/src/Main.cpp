@@ -159,12 +159,20 @@ namespace {
         if (!path) {
             SKSE::stl::report_and_fail("Failed to find SKSE log directory");
         }
-        *path /= "SkyrimMCPPlugin.log";
+        // BUG-098: a second launch while the game runs (it loads SKSE and this DLL, then exits) truncated the running game's
+        // log. It logs to a file of its own instead.
+        const auto otherGame = SkyrimMCP::CrashRecorder::OtherLiveGame();
+        *path /= otherGame != 0 ? "SkyrimMCPPlugin-second-launch.log" : "SkyrimMCPPlugin.log";
         auto sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(path->string(), true);
         auto log = std::make_shared<spdlog::logger>("global log", std::move(sink));
         log->set_level(spdlog::level::info);
         log->flush_on(spdlog::level::info);
         spdlog::set_default_logger(std::move(log));
+        if (otherGame != 0) {
+            SKSE::log::warn("Game process {} is already running with SkyLink: this launch logs here and leaves "
+                            "SkyrimMCPPlugin.log and the crash recorder files alone (BUG-098)",
+                otherGame);
+        }
     }
 }
 

@@ -14,7 +14,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <cwchar>
 #include <format>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -129,6 +132,64 @@ namespace SkyrimMCP::CrashRecorder {
             if (std::memcmp(header.magic, kMagic, sizeof(kMagic)) != 0) return false;
             return header.exitState != kExitClean && header.writeIndex > 0;
         }
+
+        std::optional<std::filesystem::path> RecorderFolder() {
+            auto logDir = SKSE::log::log_directory();
+            if (!logDir) return std::nullopt;
+            // log_directory() is <My Games>\<game folder>\SKSE; its parent also covers GOG and VR.
+            return logDir->parent_path() / L"SkyLinkAI";
+        }
+
+        // The file name of a process's exe ("SkyrimSE.exe"), or empty.
+        std::wstring ImageName(HANDLE process) {
+            std::wstring buffer(MAX_PATH * 4, L'\0');
+            DWORD size = static_cast<DWORD>(buffer.size());
+            if (!QueryFullProcessImageNameW(process, 0, buffer.data(), &size)) return {};
+            buffer.resize(size);
+            return std::filesystem::path(buffer).filename().wstring();
+        }
+
+        // BUG-098: the recorder file's process id, if that process is alive, isn't this one and runs the same exe.
+        std::uint32_t FindLiveOwner() {
+            const auto folder = RecorderFolder();
+            if (!folder) return 0;
+            const auto file = *folder / L"crash-recorder.bin";
+            HANDLE h = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (h == INVALID_HANDLE_VALUE) return 0;
+            Header header{};
+            DWORD read = 0;
+            const BOOL ok = ReadFile(h, &header, sizeof(header), &read, nullptr);
+            CloseHandle(h);
+            if (!ok || read != sizeof(header) || std::memcmp(header.magic, kMagic, sizeof(kMagic)) != 0) return 0;
+            const std::uint32_t pid = header.processId;
+            if (pid == 0 || pid == GetCurrentProcessId()) return 0;
+            HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, pid);
+            if (!process) return 0;   // gone (or not ours to open): nothing to protect
+            const bool alive = WaitForSingleObject(process, 0) == WAIT_TIMEOUT;
+            const auto theirs = ImageName(process);
+            CloseHandle(process);
+            const auto mine = ImageName(GetCurrentProcess());
+            // A reused process id belongs to some other program; only a running game with the same exe owns the files.
+            const bool sameGame = !theirs.empty() && !mine.empty() && _wcsicmp(theirs.c_str(), mine.c_str()) == 0;
+            return alive && sameGame ? pid : 0;
+        }
+    }
+
+    std::uint32_t OtherLiveGame() noexcept {
+        static std::once_flag once;
+        static std::uint32_t other = 0;
+        try {
+            std::call_once(once, []() {
+                try {
+                    other = FindLiveOwner();
+                } catch (...) {
+                    other = 0;
+                }
+            });
+        } catch (...) {
+        }
+        return other;
     }
 
     bool Enabled() noexcept {
@@ -157,13 +218,19 @@ namespace SkyrimMCP::CrashRecorder {
     void Init() {
         if (Enabled()) return;
         try {
-            auto logDir = SKSE::log::log_directory();
-            if (!logDir) {
+            // BUG-098: a second launch must not rotate the running game's record or start a new one over it.
+            if (const auto other = OtherLiveGame(); other != 0) {
+                SKSE::log::warn("Crash recorder off: game process {} is already running and owns the recorder files; this launch "
+                                "leaves them alone",
+                    other);
+                return;
+            }
+            const auto folder = RecorderFolder();
+            if (!folder) {
                 SKSE::log::warn("Crash recorder off: could not find the My Games folder");
                 return;
             }
-            // log_directory() is <My Games>\<game folder>\SKSE; its parent also covers GOG and VR.
-            const auto dir = logDir->parent_path() / L"SkyLinkAI";
+            const auto dir = *folder;
             std::error_code ec;
             std::filesystem::create_directories(dir, ec);
             if (ec) {
