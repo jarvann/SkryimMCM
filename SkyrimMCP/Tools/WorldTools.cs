@@ -106,14 +106,14 @@ public class WorldTools : ToolBase
     [Description("Teleport the player to a place: a city, town or hold by name ('whiterun', 'the rift', 'riverwood': the map marker " +
         "fast travel uses, inside the gate of a walled city), a palace ('dragonsreach'), any map marker by its name as the map " +
         "shows it, or a cell editor ID (SearchForms type 'cell' finds them, e.g. WhiterunBanneredMare); an unknown name is refused, " +
-        "and one matching several markers lists them. One load per call: never chain teleports. location 'back' returns her to where the last Teleport started, facing the " +
+        "and one matching several markers lists them. One load per call: never chain teleports. location 'back' returns the player to where the last Teleport started, facing the " +
         "same way. Tell the player first: the load takes several seconds (a loading screen, or a frozen frame with the console " +
         "move, when the game may show as not responding), and " +
-        "teleporting during combat, scenes or dialogue can crash the game. The reply waits up to 20 seconds for her to arrive, says " +
-        "where she is, and lists followers left far away (MoveActorTo brings them). Refused, with the reason, while she isn't free " +
+        "teleporting during combat, scenes or dialogue can crash the game. The reply waits up to 20 seconds for the player to arrive, says " +
+        "where they are, and lists followers left far away (MoveActorTo brings them). Refused, with the reason, while the player isn't free " +
         "to move: a pausing menu, combat, dialogue, a scene or script-held controls (cutscenes, OStim), furniture, a mount, " +
         "ragdoll, falling, bleeding out or holding an object; GetGameSafety shows canMovePlayer beforehand. Player homes (breezehome, honeyside, proudspire manor, vlindrel hall, " +
-        "hjerim, lakeview manor, windstad manor, heljarchen hall) are known names. method: 'auto' (default) moves her to a map " +
+        "hjerim, lakeview manor, windstad manor, heljarchen hall) are known names. method: 'auto' (default) moves the player to a map " +
         "marker, heading marker or door in the target cell, which shows the game's loading screen; 'coc' (or a cell with none " +
         "of those) uses the console move, which freezes the frame instead. movedTo in the reply says which.")]
     public async Task<object> Teleport(string location, string method = "auto")
@@ -210,7 +210,7 @@ public class WorldTools : ToolBase
         if (arrived == null)
             return new { success = PipeClient.GameGone() ? false : (bool?)null, arrived = false, location, cellId,
                          note = PipeClient.GameGone() ? PipeClient.GameDownNote()
-                             : "She hadn't arrived after 20 seconds: the load is still running (the window can show as not responding while it does), or the game froze. Check with GetCellInfo in a moment." };
+                             : "The player hadn't arrived after 20 seconds: the load is still running (the window can show as not responding while it does), or the game froze. Check with GetCellInfo in a moment." };
         // BUG-072: followers don't always come along, and once she is far away they aren't found at all: compare with the
         // followers she had before the move.
         await Task.Delay(1500);  // followers that do come along arrive just after her
@@ -227,8 +227,9 @@ public class WorldTools : ToolBase
                 return near;
             }
             var now = await Near();
-            // Followers aren't found at the moment she arrives; a second look a few seconds later usually finds them.
-            if (followersBefore.Keys.Any(id => !now.ContainsKey(id)))
+            // Followers aren't found at the moment the player arrives; they turn up over the next seconds. Steam 2026-11-28: four
+            // were reported left behind and stood beside the player seconds later, so look up to three more times, 3 s apart.
+            for (var look = 0; look < 3 && followersBefore.Keys.Any(id => !now.TryGetValue(id, out var dd) || dd > 3000); look++)
             {
                 await Task.Delay(3000);
                 now = await Near();
@@ -245,9 +246,10 @@ public class WorldTools : ToolBase
             followersLeftBehind = leftBehind.Count > 0 ? leftBehind : null,
             followersNote = leftBehind.Count == 0 ? null
                 : location == "back"
-                    ? "Followers who set off after her may be stranded on the road: MoveActorTo(refId) brings each one to her."
-                    : "MoveActorTo(refId) brings a follower to her. Whether followers travel depends on how long she stays; they may still catch up.",
-            back = location == "back" ? null : "Teleport('back') returns her to where she started.",
+                    ? "Followers who set off after the player may be stranded on the road: MoveActorTo(refId) brings each one to the player."
+                    : "Not with the player about 10 seconds after arriving; they may still catch up. MoveActorTo(refId) brings a follower to the player. " +
+                      "Only followers found before the move are checked (GetFollowers' list).",
+            back = location == "back" ? null : "Teleport('back') returns the player to where they started.",
         };
     }
 
