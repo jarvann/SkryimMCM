@@ -99,6 +99,8 @@ public class VoiceTools : ToolBase
                 description = v.Description is { Length: > 160 } d ? d[..157] + "..." : v.Description,
                 kind = v.Category, usedBy = v.UsedBy, preview = v.PreviewUrl,
                 freePlanOk = v.FreeUsersAllowed ? (bool?)null : false,
+                // Some owners charge more per character for their voice (the library's rate): say so before the player picks it.
+                creditsPerCharacter = v.Rate is double rate && Math.Abs(rate - 1) > 0.01 ? $"{rate:0.##} times the normal rate" : null,
             }),
             found = voices.Count,
             note = voices.Count == 0 ? "No library voice matched every word: try fewer or other words." : null,

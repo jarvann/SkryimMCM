@@ -198,7 +198,8 @@ public sealed class ElevenLabsVoice : IVoiceSynth
 
     /// <summary>A voice in ElevenLabs' public Voice Library, shared by its owner (GET /v1/shared-voices).</summary>
     public sealed record SharedVoice(string OwnerId, string VoiceId, string Name, string? Category, string? Gender, string? Age, string? Accent,
-        string? Descriptive, string? UseCase, string? Language, string? Description, string? PreviewUrl, bool FreeUsersAllowed, long? UsedBy);
+        string? Descriptive, string? UseCase, string? Language, string? Description, string? PreviewUrl, bool FreeUsersAllowed, long? UsedBy,
+        double? Rate = null);
 
     /// <summary>
     /// The Voice Library searched by description: gender and age words go to ElevenLabs' own filters, every other word must match the
@@ -240,7 +241,8 @@ public sealed class ElevenLabsVoice : IVoiceSynth
         long? used = v["cloned_by_count"] is JsonValue c && c.TryGetValue<long>(out var n) ? n : null;
         return new SharedVoice(S("public_owner_id") ?? "", S("voice_id") ?? "", S("name") ?? "", S("category"), S("gender"), S("age"), S("accent"),
             S("descriptive"), S("use_case"), S("language"), S("description"), S("preview_url"),
-            v["free_users_allowed"] is JsonValue f && f.TryGetValue<bool>(out var fb) && fb, used);
+            v["free_users_allowed"] is JsonValue f && f.TryGetValue<bool>(out var fb) && fb, used,
+            v["rate"] is JsonValue r && r.TryGetValue<double>(out var rate) ? rate : null);
     }
 
     /// <summary>Adds a Voice Library voice to the account (POST /v1/voices/add/{owner}/{voice}); the new voice's ID, or why not.</summary>
