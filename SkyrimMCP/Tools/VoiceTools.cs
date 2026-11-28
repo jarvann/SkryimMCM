@@ -173,7 +173,7 @@ public class VoiceTools : ToolBase
             {
                 character = name ?? CharacterVoices.NormalRef(refId), voice = useName, model,
                 takes = takes.Select(t => new { take = t.Id, text = t.Text, seconds = t.Seconds }),
-                charactersUsed = used, stoppedEarly = failed,
+                charactersUsed = used, creditsUsed = (int)Math.Ceiling(used * m.CreditsPerCharacter), stoppedEarly = failed,
                 lipSync = LipNote(),
                 next = "PlayVoiceLine plays each take; ApproveLine keeps the ones the player likes.",
             };
@@ -184,6 +184,8 @@ public class VoiceTools : ToolBase
         {
             character = name ?? CharacterVoices.NormalRef(refId), take = take.Id, text = take.Text, voice = useName, triedVoice = asked != null && asked.Id != chosen?["id"]?.ToString() ? true : (bool?)null,
             seconds = take.Seconds, charactersUsed = used, model,
+            // Steam test 2026-11-28: a single line was made without saying what it cost.
+            creditsUsed = (int)Math.Ceiling(used * m.CreditsPerCharacter),
             played.PlayedOn, played.Problem, played.Note,
             lipSync = LipNote(),
             next = $"Ask the player: keep it (ApproveLine take {take.Id}), or redo it (SpeakLine again, perhaps reworded or with punctuation for pace).",

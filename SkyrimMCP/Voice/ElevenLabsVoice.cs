@@ -95,14 +95,18 @@ public sealed class ElevenLabsVoice : IVoiceSynth
         if (text.Length > m.MaxCharacters) return (null, null, $"{model} takes at most {m.MaxCharacters} characters per line.");
         var (key, why) = Key();
         if (key == null) return (null, null, why);
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"v1/text-to-speech/{voiceId}?output_format={OutputFormat}")
+        HttpRequestMessage Make()
         {
-            Content = JsonContent.Create(new JsonObject { ["text"] = text, ["model_id"] = model }),
-        };
-        request.Headers.Add("xi-api-key", key);
+            var request = new HttpRequestMessage(HttpMethod.Post, $"v1/text-to-speech/{voiceId}?output_format={OutputFormat}")
+            {
+                Content = JsonContent.Create(new JsonObject { ["text"] = text, ["model_id"] = model }),
+            };
+            request.Headers.Add("xi-api-key", key);
+            return request;
+        }
         try
         {
-            using var response = await Http.SendAsync(request, ct);
+            using var response = await SendWithRetry(Make, ct);
             if (!response.IsSuccessStatusCode) return (null, null, await Problem(response, ct));
             var audio = await response.Content.ReadAsByteArrayAsync(ct);
             if (audio.Length < 64) return (null, null, "ElevenLabs sent back no audio.");
@@ -203,6 +207,22 @@ public sealed class ElevenLabsVoice : IVoiceSynth
             json["can_extend_character_limit"]?.GetValue<bool>() == true, json["status"]?.GetValue<string>()), null);
     }
 
+    /// <summary>
+    /// Sends a request, once more a second later if the connection itself failed (Steam test 2026-11-28: "The SSL connection could not
+    /// be established", then fine on retry). A connection that failed made nothing, so nothing is spent twice.
+    /// </summary>
+    static async Task<HttpResponseMessage> SendWithRetry(Func<HttpRequestMessage> make, CancellationToken ct)
+    {
+        using (var first = make())
+        {
+            try { return await Http.SendAsync(first, ct); }
+            catch (HttpRequestException ex) when (ex.StatusCode == null) { }
+        }
+        await Task.Delay(1000, ct);
+        using var second = make();
+        return await Http.SendAsync(second, ct);
+    }
+
     /// <summary>What the key page learns from a key before saving it: refused, accepted, or accepted with a warning.</summary>
     internal static async Task<(bool Accept, string? Note)> CheckKeyAsync(string key, CancellationToken ct)
     {
@@ -236,11 +256,15 @@ public sealed class ElevenLabsVoice : IVoiceSynth
     {
         var (key, why) = Key();
         if (key == null) return (null, why);
-        using var request = new HttpRequestMessage(HttpMethod.Get, path);
-        request.Headers.Add("xi-api-key", key);
+        HttpRequestMessage Make()
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, path);
+            request.Headers.Add("xi-api-key", key);
+            return request;
+        }
         try
         {
-            using var response = await Http.SendAsync(request, ct);
+            using var response = await SendWithRetry(Make, ct);
             if (!response.IsSuccessStatusCode) return (null, await Problem(response, ct));
             return (await response.Content.ReadFromJsonAsync<JsonObject>(ct), null);
         }
