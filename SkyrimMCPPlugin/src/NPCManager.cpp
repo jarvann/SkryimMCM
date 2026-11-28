@@ -904,9 +904,16 @@ namespace SkyrimMCP::NPCManager {
     namespace {
         // 2026-11-22: a copy of Dawnstar's court wizard walked home to Dawnstar, schedule, job factions and all. A spawned
         // character stays around where it stands and belongs to no one's faction until SkyLink gives it one.
-        void MakeStayPut(RE::TESNPC* npc) {
+        // Bug 18 (Steam test 2026-11-28): SetHome used MakeStayPut and so cleared every faction a character had been given since
+        // spawning (follower, marriage, Player Family) and made a follower unaggressive again: Test Son lost his follower factions
+        // the moment SpawnNpc gave him a home. Giving a home only changes what they do: StayHere.
+        void StayHere(RE::TESNPC* npc) {
             npc->aiPackages.packages.clear();
             if (auto* stay = RE::TESForm::LookupByID<RE::TESPackage>(0x000956B8)) npc->aiPackages.packages.push_front(stay);  // DefaultSandboxCurrentLocation256
+        }
+        // Only at spawning: the template's packages, factions, crime faction and aggression aren't the new character's.
+        void MakeStayPut(RE::TESNPC* npc) {
+            StayHere(npc);
             npc->factions.clear();
             npc->crimeFaction = nullptr;
             // Peaceful: a Snow Elf copied from a mod's hostile one attacked the inn (2026-11-22). It still defends itself.
@@ -945,7 +952,7 @@ namespace SkyrimMCP::NPCManager {
         auto* actor = form ? form->As<RE::Actor>() : nullptr;
         auto* npc = actor ? actor->GetActorBase() : nullptr;
         if (!npc || ((npc->GetFormID() >> 24) != 0xFF && SlotIndex(npc) < 0)) return {{"error", "Not a spawned NPC: " + refId}};
-        MakeStayPut(npc);
+        StayHere(npc);
         using CF = RE::TESNPC::ChangeFlags;
         if (SlotIndex(npc) >= 0) npc->AddChange(CF::kAIData | CF::kFactions);
         actor->EvaluatePackage(true, false);
@@ -1410,8 +1417,8 @@ namespace SkyrimMCP::NPCManager {
             start->location = location;
         }
         actor->MoveTo(at);
-        MakeStayPut(npc);  // sandboxes where they stand: at home
-        if (SlotIndex(npc) >= 0) npc->AddChange(RE::TESNPC::ChangeFlags::kAIData | RE::TESNPC::ChangeFlags::kFactions);
+        StayHere(npc);  // sandboxes where they stand: at home (factions, follower and family ranks kept)
+        if (SlotIndex(npc) >= 0) npc->AddChange(RE::TESNPC::ChangeFlags::kAIData);
         actor->EvaluatePackage(true, false);
         return {{"refId", refId}, {"home", atRefId}, {"location", location && location->GetName() ? json(location->GetName()) : json(nullptr)},
                 {"editorLocation", actor->GetEditorLocation1() && actor->GetEditorLocation1()->GetName() ? json(actor->GetEditorLocation1()->GetName()) : json(nullptr)}};

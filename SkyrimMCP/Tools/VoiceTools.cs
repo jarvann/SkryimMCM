@@ -19,11 +19,13 @@ public class VoiceTools : ToolBase
     // A take longer than this is a speech, not a line; and auditions above it are asked about first.
     private const int MaxLineCharacters = 1000, AskAboveCharacters = 400;
 
-    // Stock and designed voices only: a cloned voice may be someone's real voice (a game's voice actor included) that isn't the player's to use.
-    private static bool Cloned(string? category) => category is "cloned" or "professional";
+    // Stock, designed and Voice Library voices (shared by their owners for others to use; Cory, 2026-11-28). The player's own cloned
+    // voices are left out: a clone made from a recording may be a real person's voice (a game's voice actor included) that isn't theirs.
+    private static bool Cloned(ElevenLabsVoice.VoiceInfo v) => v.Category is ("cloned" or "professional") && !v.FromLibrary;
 
-    private const string ClonedRefusal = "SkyLink uses ElevenLabs' stock and designed voices only, not cloned ones: a clone may be a real " +
-        "person's voice (a game's voice actor included) that isn't the player's to use. Pick another from ListElevenLabsVoices, or design one on ElevenLabs.";
+    private const string ClonedRefusal = "SkyLink uses ElevenLabs' stock, designed and Voice Library voices, not the account's own clones: a clone " +
+        "may be a real person's voice (a game's voice actor included) that isn't the player's to use. Pick another from ListElevenLabsVoices, " +
+        "find one with SearchVoiceLibrary, or design one on ElevenLabs.";
 
     private static string LipNote()
     {
@@ -58,7 +60,7 @@ public class VoiceTools : ToolBase
         var (voices, next, why) = await ElevenLabsVoice.ListVoicesAsync(search, pageToken, 30, CancellationToken.None);
         if (voices == null) return new { error = why };
         string[] order = ["gender", "age", "accent", "descriptive", "description", "use_case", "use case"];
-        var kept = voices.Where(v => !Cloned(v.Category)).ToList();
+        var kept = voices.Where(v => !Cloned(v)).ToList();
         return new
         {
             voices = kept.Select(v => new
@@ -68,10 +70,68 @@ public class VoiceTools : ToolBase
                 description = v.Description is { Length: > 160 } d ? d[..157] + "..." : v.Description,
                 category = v.Category, preview = v.PreviewUrl,
             }),
-            leftOut = voices.Count - kept.Count > 0 ? $"{voices.Count - kept.Count} cloned voice(s)" : null,
+            leftOut = voices.Count - kept.Count > 0 ? $"{voices.Count - kept.Count} of the account's own cloned voice(s)" : null,
+            moreVoices = "SearchVoiceLibrary finds voices in ElevenLabs' public Voice Library; AddLibraryVoice adds one to the account.",
             nextPageToken = next,
             next = "Offer the player a few that suit the character (they can open preview to listen), then SetElevenLabsVoice. " +
                    "SpeakLine with voiceId auditions one in the character's mouth first (that costs credits).",
+        };
+    }
+
+    [McpServerTool]
+    [Description("Search ElevenLabs' public Voice Library (voices other people made and shared for use) by description: 'old woman', " +
+        "'gruff Nord man', 'young British', 'calm narrator' (each word must match; gender and age words use the library's own filters). " +
+        "Each result has ownerId and voiceId (for AddLibraryVoice), what it is, its accent and use, how many people use it, and a preview " +
+        "link the player can open to hear it for free. Costs no credits. Needs the player's ElevenLabs key (OpenApiKeyPage); a free plan " +
+        "can't use library voices through the API.")]
+    public async Task<object> SearchVoiceLibrary(string description, int count = 15)
+    {
+        if (string.IsNullOrWhiteSpace(description)) return new { error = "description is needed: a few words about the voice ('old woman', 'deep calm man')." };
+        var (voices, why) = await ElevenLabsVoice.SearchLibraryAsync(description, Math.Clamp(count, 1, 30), CancellationToken.None);
+        if (voices == null) return new { error = why };
+        return new
+        {
+            search = description.Trim(),
+            voices = voices.Select(v => new
+            {
+                ownerId = v.OwnerId, voiceId = v.VoiceId, name = v.Name,
+                about = string.Join(", ", new[] { v.Gender, v.Age, v.Accent, v.Descriptive, v.UseCase, v.Language }.Where(x => x != null).Select(x => x!.Replace('_', ' '))),
+                description = v.Description is { Length: > 160 } d ? d[..157] + "..." : v.Description,
+                kind = v.Category, usedBy = v.UsedBy, preview = v.PreviewUrl,
+                freePlanOk = v.FreeUsersAllowed ? (bool?)null : false,
+            }),
+            found = voices.Count,
+            note = voices.Count == 0 ? "No library voice matched every word: try fewer or other words." : null,
+            next = "Offer the player a few (they can open preview to listen). If they want one, AddLibraryVoice adds it to their account (asks first), " +
+                   "then SetElevenLabsVoice gives it to a character.",
+        };
+    }
+
+    [McpServerTool]
+    [Description("Add a voice from ElevenLabs' public Voice Library to the player's account, so SetElevenLabsVoice can give it to a character. " +
+        "ownerId and voiceId: from SearchVoiceLibrary. name: what it is called in the player's voice list (default: the library name). " +
+        "Without confirm it only asks the player (adding changes their ElevenLabs account; plans limit how many library voices it can hold). " +
+        "confirm: true once the player agreed. Needs a key with Voices set to write (ElevenLabs: Developers, API keys); OpenApiKeyPage " +
+        "replaces the stored key. Costs no credits.")]
+    public async Task<object> AddLibraryVoice(string ownerId, string voiceId, string? name = null, bool confirm = false)
+    {
+        var label = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
+        if (!confirm)
+        {
+            return new
+            {
+                question = new Question("confirm", "Add voice", $"Add the library voice {label ?? voiceId} to your ElevenLabs voices? It counts towards your plan's voice slots.",
+                    [Choice.Of("Add it", true), Choice.Of("Not now", false)]).ToReply(),
+                howToAsk = PlayerQuestions.HowToAsk,
+                note = "Nothing was added yet. Call again with confirm: true when the player says yes.",
+            };
+        }
+        var (added, why) = await ElevenLabsVoice.AddLibraryVoiceAsync(ownerId?.Trim() ?? "", voiceId?.Trim() ?? "", label ?? $"Library {voiceId?.Trim()}", CancellationToken.None);
+        if (added == null) return new { error = why };
+        return new
+        {
+            added = true, voiceId = added, name = label,
+            next = "SetElevenLabsVoice(refId, voiceId) gives it to a character; ListElevenLabsVoices lists it with the account's voices.",
         };
     }
 
@@ -84,7 +144,7 @@ public class VoiceTools : ToolBase
     {
         var (voice, why) = await ElevenLabsVoice.GetVoiceAsync(voiceId?.Trim() ?? "", CancellationToken.None);
         if (voice == null) return new { error = why };
-        if (Cloned(voice.Category)) return new { error = ClonedRefusal };
+        if (Cloned(voice)) return new { error = ClonedRefusal };
         var name = await NameOf(refId);
         try { CharacterVoices.SetVoice(refId, name, voice); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new { error = "Couldn't save the choice: " + ex.Message }; }
@@ -121,7 +181,7 @@ public class VoiceTools : ToolBase
         {
             var (v, why) = await ElevenLabsVoice.GetVoiceAsync(voiceId.Trim(), CancellationToken.None);
             if (v == null) return new { error = why };
-            if (Cloned(v.Category)) return new { error = ClonedRefusal };
+            if (Cloned(v)) return new { error = ClonedRefusal };
             asked = v;
         }
         var (charKey, _, _) = CharacterVoices.KeyFor(refId);
