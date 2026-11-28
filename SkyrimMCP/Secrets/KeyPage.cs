@@ -161,10 +161,16 @@ public sealed class KeyPage
         }
         if (request.Method != "POST") { await Respond(stream, 405, Page("Not allowed", ""), timeout.Token); Refused(); return; }
 
-        // Only this page's own form: a browser names the page a form came from.
+        // Only this page's own form: a browser names the page a form came from. Steam test 2026-11-28: Chrome sent "Origin: null"
+        // for the page's own form (the page used to say Referrer-Policy: no-referrer, under which a form's origin is "null"), so
+        // a real key was refused. Sec-Fetch-Site, which no page can set, decides when the browser sends it; "null" is accepted
+        // only with it saying same-origin.
         var origin = $"http://127.0.0.1:{Port}";
-        if ((request.Headers.TryGetValue("origin", out var o) && o != origin) ||
-            (request.Headers.TryGetValue("sec-fetch-site", out var site) && site is not ("same-origin" or "none")))
+        var hasSite = request.Headers.TryGetValue("sec-fetch-site", out var site);
+        var hasOrigin = request.Headers.TryGetValue("origin", out var o);
+        var sameSite = hasSite && site is ("same-origin" or "none");
+        var originOk = !hasOrigin || o == origin || (o == "null" && sameSite);
+        if (!originOk || (hasSite && !sameSite))
         {
             await Respond(stream, 403, Page("Refused", "<p>Keys are only taken from this page's own form.</p>"), timeout.Token);
             Refused();
@@ -280,7 +286,7 @@ public sealed class KeyPage
         var body = Encoding.UTF8.GetBytes(html);
         var reason = status switch { 200 => "OK", 400 => "Bad Request", 403 => "Forbidden", 404 => "Not Found", 405 => "Method Not Allowed", _ => "Error" };
         var head = $"HTTP/1.1 {status} {reason}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {body.Length}\r\n" +
-                   "Cache-Control: no-store\r\nPragma: no-cache\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\n" +
+                   "Cache-Control: no-store\r\nPragma: no-cache\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: same-origin\r\n" +
                    "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'\r\n" +
                    "Connection: close\r\n\r\n";
         await stream.WriteAsync(Encoding.ASCII.GetBytes(head), ct);

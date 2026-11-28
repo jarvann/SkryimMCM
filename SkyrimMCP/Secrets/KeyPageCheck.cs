@@ -25,13 +25,14 @@ internal static class KeyPageCheck
         var token = uri.AbsolutePath;
         var replies = new List<string>();
 
-        async Task<(int Status, string Body)> Send(string method, string path, string? host = null, string? body = null, string? origin = null)
+        async Task<(int Status, string Body)> Send(string method, string path, string? host = null, string? body = null, string? origin = null, string? fetchSite = null)
         {
             using var client = new TcpClient();
             await client.ConnectAsync(IPAddress.Loopback, page.Port);
             var stream = client.GetStream();
             var req = new StringBuilder($"{method} {path} HTTP/1.1\r\nHost: {host ?? $"127.0.0.1:{page.Port}"}\r\nConnection: close\r\n");
             if (origin != null) req.Append($"Origin: {origin}\r\n");
+            if (fetchSite != null) req.Append($"Sec-Fetch-Site: {fetchSite}\r\n");
             var bytes = body == null ? [] : Encoding.UTF8.GetBytes(body);
             if (body != null) req.Append($"Content-Type: application/x-www-form-urlencoded\r\nContent-Length: {bytes.Length}\r\n");
             req.Append("\r\n");
@@ -52,11 +53,15 @@ internal static class KeyPageCheck
         Expect(form.Status == 200 && form.Body.Contains("type=\"password\"") && form.Body.Contains("Content-Security-Policy"), "the form page didn't come back");
         Expect((await Send("POST", token, body: $"service=testservice&key={good}", origin: "http://evil.example")).Status == 403, "a form from another page wasn't refused");
         Expect(stored.Count == 0, "a key was stored from another page's form");
+        Expect((await Send("POST", token, body: $"service=testservice&key={good}", origin: "null", fetchSite: "cross-site")).Status == 403, "a cross-site form with Origin null wasn't refused");
+        Expect((await Send("POST", token, body: $"service=testservice&key={good}", origin: "null")).Status == 403, "Origin null without Sec-Fetch-Site wasn't refused");
+        Expect(stored.Count == 0, "a key was stored from a form with Origin null that isn't the page's own");
         var shortKey = await Send("POST", token, body: "service=testservice&key=abc");
         Expect(shortKey.Status == 200 && shortKey.Body.Contains("whole key") && stored.Count == 0, "a too-short key wasn't refused");
         var bad = await Send("POST", token, body: $"service=testservice&key={refused}");
         Expect(bad.Body.Contains("Refused by the test service") && stored.Count == 0, "a key the service refused was stored");
-        var saved = await Send("POST", token, body: $"service=testservice&key=%20{good}%0A", origin: $"http://127.0.0.1:{page.Port}");
+        // Chrome on the page's own form: Origin null with Sec-Fetch-Site same-origin (Steam test, 2026-11-28).
+        var saved = await Send("POST", token, body: $"service=testservice&key=%20{good}%0A", origin: "null", fetchSite: "same-origin");
         Expect(saved.Status == 200 && saved.Body.Contains("saved"), "a good key wasn't saved");
         Expect(stored.GetValueOrDefault("testservice") == good, "the stored key wasn't the one typed (trimmed)");
         Expect(KeyPage.LastResult("testservice")?.State == "saved", "the page's result isn't 'saved'");
