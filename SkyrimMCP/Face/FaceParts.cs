@@ -31,8 +31,9 @@ public static class FaceParts
     /// <param name="hairColour">#RRGGBB, written into the hair-tinted shapes (hair, brows, beard), or null to leave them.</param>
     /// <param name="readMesh">A mesh by its path under meshes\, or null when it isn't installed.</param>
     /// <exception cref="FacePartException">When the file can't be rebuilt safely; nothing should be changed then.</exception>
+    /// <param name="recopy">Parts whose shapes are copied again from their meshes though the file has them (a repair).</param>
     public static Outcome Rebuild(byte[] face, IReadOnlyList<Part> final, IReadOnlyDictionary<string, Follow> follows, string? hairColour,
-        Func<string, byte[]?> readMesh)
+        Func<string, byte[]?> readMesh, IReadOnlyCollection<string>? recopy = null)
     {
         NifDocument nif;
         try { nif = NifDocument.Read(face); }
@@ -64,12 +65,13 @@ public static class FaceParts
 
         // 1. Parts that left.
         var wanted = final.Select(p => p.EditorId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var again = (recopy ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var shape in nif.Children(faceNode).ToList())
         {
-            if (!nif.IsShape(shape) || wanted.Contains(nif.Name(shape))) continue;
+            if (!nif.IsShape(shape) || (wanted.Contains(nif.Name(shape)) && !again.Contains(nif.Name(shape)))) continue;
             if (shape == headShape) throw new FacePartException("the face shape itself would have to go");
             nif.RemoveChild(faceNode, shape);
-            removed.Add(nif.Name(shape));
+            if (!again.Contains(nif.Name(shape))) removed.Add(nif.Name(shape));
         }
 
         // 2. New parts, from their meshes.
@@ -115,10 +117,18 @@ public static class FaceParts
             .SelectMany(s => Enumerable.Range(0, nif.Int(s, 12)).Select(k => nif.Int(s, 16 + 4 * k))).ToHashSet();
         var meshBones = final.Select(p => Mesh(p.Model)).OfType<NifDocument>()
             .SelectMany(d => Enumerable.Range(0, d.Blocks.Count).Where(d.IsNode).Select(d.Name)).ToHashSet(StringComparer.Ordinal);
-        foreach (var child in nif.Children(root).ToList())
-            if (allRead && child != faceNode && nif.IsNode(child) && !used.Contains(child) && !meshBones.Contains(nif.Name(child)) &&
-                !nif.Name(child).StartsWith("NPC ", StringComparison.Ordinal) && !nif.Children(child).Any())
-                nif.RemoveChild(root, child);
+        // Wherever they sit (a chain under the head goes from its end up), until none is left.
+        for (var removedOne = allRead; removedOne;)
+        {
+            removedOne = false;
+            for (var b = 0; b < nif.Blocks.Count; b++)
+            {
+                if (b == root || b == faceNode || !nif.IsNode(b) || used.Contains(b) || meshBones.Contains(nif.Name(b)) ||
+                    nif.Name(b).StartsWith("NPC ", StringComparison.Ordinal) || nif.Children(b).Any() || ParentOf(nif, b) is not int parent) continue;
+                nif.RemoveChild(parent, b);
+                removedOne = true;
+            }
+        }
 
         // 5. Written again with only what's still used, then the repairs every slot face gets (stand-ins, physics bones and markers).
         var compact = NifCopier.Compact(nif, notes);
@@ -163,6 +173,14 @@ public static class FaceParts
         return size > 0 ? nif.Int(partition, 4) / size : 0;
     }
 
+    /// <summary>The node whose children include this block, or null.</summary>
+    private static int? ParentOf(NifDocument nif, int block)
+    {
+        for (var b = 0; b < nif.Blocks.Count; b++)
+            if (nif.IsNode(b) && nif.Children(b).Contains(block)) return b;
+        return null;
+    }
+
     private static bool Reachable(NifDocument nif, int faceNode, int skin) =>
         nif.Children(faceNode).Any(s => nif.IsShape(s) && nif.Int(s, nif.SkinAt(s)) == skin);
 
@@ -179,22 +197,82 @@ public static class FaceParts
 
         var copier = new NifCopier(source, nif, notes);
         var skinRoot = source.Int(skin, 8);
+        var sourceParent = new Dictionary<int, int>();
+        for (var b = 0; b < source.Blocks.Count; b++) if (source.IsNode(b)) foreach (var c in source.Children(b)) sourceParent[c] = b;
+        var sourceRoot = source.Roots().FirstOrDefault(0);
+
+        // A skeleton bone ("NPC ..."): the face file's own, else a bare one beside the others, before the face node.
+        int Skeleton(int p)
+        {
+            var name = source.Name(p);
+            if (nodes.TryGetValue(name, out var known)) return known;
+            var (t, r) = RootSpace(source, p);
+            var bone = nif.Add(nif.TypeIndex("NiNode"), BareNode(nif.StringIndex(name), t, r));
+            nif.AddChild(root, bone, faceNode);
+            return nodes[name] = bone;
+        }
+
+        // SMP-310 (Steam, 2026-11-28): a physics bone goes where its part's mesh has it: under the same skeleton bone, at the same local
+        // place, with the chain between them (KS hair: NPC Head > R1 > R2 > ... R6). As loose nodes beside the root's children (R2 at
+        // (7, 0, -5) from the root) the hair hung from the ground: physics attaches a node it doesn't know where the face file has it.
+        // A node already in the file somewhere else (a flat bone from an earlier build) is moved into place.
+        int Physics(int p)
+        {
+            var chain = new List<int>();
+            var at = p;
+            while (!source.Name(at).StartsWith("NPC ", StringComparison.Ordinal))
+            {
+                chain.Add(at);
+                if (!sourceParent.TryGetValue(at, out var up) || up == sourceRoot) { at = -1; break; }
+                at = up;
+            }
+            if (at < 0)
+            {
+                // No skeleton bone above it in the mesh: beside the others, where the mesh has it relative to the head.
+                var name = source.Name(p);
+                if (nodes.TryGetValue(name, out var known)) return known;
+                var (t, r) = HeadRepair.RelativeToHead(source, name) ?? RootSpace(source, p);
+                var loose = nif.Add(nif.TypeIndex("NiNode"), BareNode(nif.StringIndex(name), t, r));
+                nif.AddChild(root, loose, faceNode);
+                return nodes[name] = loose;
+            }
+            var parent = Skeleton(at);
+            for (var k = chain.Count - 1; k >= 0; k--)
+            {
+                var s = chain[k];
+                var name = source.Name(s);
+                var (t, r) = source.Transform(s);
+                if (nodes.TryGetValue(name, out var existing))
+                {
+                    if (ParentOf(nif, existing) is int was && was != parent)
+                    {
+                        nif.RemoveChild(was, existing);
+                        nif.SetTransform(existing, t, r);
+                        nif.AddChild(parent, existing);
+                    }
+                    parent = existing;
+                    continue;
+                }
+                var bone = nif.Add(nif.TypeIndex("NiNode"), BareNode(nif.StringIndex(name), t, r));
+                nif.AddChild(parent, bone);
+                parent = nodes[name] = bone;
+            }
+            return parent;
+        }
+
         copier.Pointer = p =>
         {
             if (p == skinRoot) return faceNode;
             if (!source.IsNode(p)) throw new FacePartException($"{part.EditorId}'s mesh points at a {source.TypeOf(p)} as a bone");
-            var name = source.Name(p);
-            if (nodes.TryGetValue(name, out var known)) return known;
-            // A bone the face file hasn't got: a bare node beside the others, before the face node. Physics bones go where their part's
-            // mesh has them relative to the head (FSMP moves the root's nodes under the head), skeleton bones where the mesh has them.
-            var (t, r) = (name.StartsWith("NPC ", StringComparison.Ordinal) ? null : HeadRepair.RelativeToHead(source, name)) ?? RootSpace(source, p);
-            var bone = nif.Add(nif.TypeIndex("NiNode"), BareNode(nif.StringIndex(name), t, r));
-            nif.AddChild(root, bone, faceNode);
-            nodes[name] = bone;
-            return bone;
+            return source.Name(p).StartsWith("NPC ", StringComparison.Ordinal) ? Skeleton(p) : Physics(p);
         };
         var copied = copier.Copy(shape);
         nif.SetInt(copied, 0, nif.StringIndex(part.EditorId));
+        // The mesh's other physics nodes too, such as a chain's fixed top bone no vertex uses (Veneris R1): the physics settings hang the
+        // chain from it (BUG-109).
+        for (var b = 0; b < source.Blocks.Count; b++)
+            if (b != sourceRoot && source.IsNode(b) && source.Name(b) is { Length: > 0 } n && n != "NPC" && !n.StartsWith("NPC ", StringComparison.Ordinal))
+                Physics(b);
 
         if (nif.TypeOf(copied) == "BSTriShape") ToDynamic(nif, copied, part);
         if (FaceBlend.Dynamic(nif, copied) == null) throw new FacePartException($"{part.EditorId}'s mesh has vertex data SkyLink can't read");
@@ -266,6 +344,9 @@ public static class FaceParts
     private static string? FitPart(NifDocument nif, int shape, Part part, IReadOnlyDictionary<string, Follow> follows,
         Dictionary<string, Vector3[]> before, Func<string?, NifDocument?> mesh, Vector3[]? facePlain, Vector3[]? sculpt)
     {
+        // SMP-310: a shape with nothing to draw is a physics shape (VirtualHead, VirtualGround, a collision body): its vertices are the
+        // collision its physics settings were made for, so they stay as the mesh has them.
+        if (nif.Int(shape, nif.ShaderAt(shape)) < 0) return "kept as its mesh has it (a physics shape)";
         if (FaceBlend.Read(nif, shape) is not { Length: > 0 } plain) return null;
         if (follows.TryGetValue(part.EditorId, out var follow) && before.TryGetValue(follow.OldEditorId, out var oldBaked) && oldBaked.Length == plain.Length &&
             mesh(follow.OldModel) is { } oldDoc && FaceBlend.FirstShape(oldDoc) is { } oldPlain && oldPlain.Length == plain.Length)

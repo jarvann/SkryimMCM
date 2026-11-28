@@ -71,12 +71,15 @@ public static class FaceCheck
                 for (var i = 0; i < args.Length - 2; i++) if (args[i] == "--model") models[args[i + 1]] = args[i + 2];
                 var final = FaceParts.ShapeNames(nif).Where(n => !n.Equals(oldId, StringComparison.OrdinalIgnoreCase))
                     .Select(n => new FaceParts.Part(n, n == headName ? faceModel : models.GetValueOrDefault(n), n == headName ? "face" : "other", null, false))
-                    .Append(new FaceParts.Part(newId, newModel, type, textures, false)).Concat(extras).ToList();
+                    .Append(new FaceParts.Part(newId, newModel, type, textures, false)).Concat(extras)
+                    .GroupBy(p => p.EditorId, StringComparer.OrdinalIgnoreCase).Select(g => g.Last()).ToList();   // a part named twice: as given last
                 // The old part's extras go too: those not wanted any more are the ones the check names with --remove.
                 for (var i = 0; i < args.Length - 1; i++)
                     if (args[i] == "--remove") final.RemoveAll(p => p.EditorId.Equals(args[i + 1], StringComparison.OrdinalIgnoreCase));
                 var follows = new Dictionary<string, FaceParts.Follow>(StringComparer.OrdinalIgnoreCase) { [newId] = new(oldId, Option("--old-model")) };
-                var outcome = FaceParts.Rebuild(bytes, final, follows, Option("--hair"), ReadMesh);
+                // --recopy: the part is already there and its shapes are copied again (SetHeadPart's repair for a part it already has).
+                var recopy = Array.IndexOf(args, "--recopy") >= 0 ? extras.Select(e => e.EditorId).Append(newId).ToList() : null;
+                var outcome = FaceParts.Rebuild(bytes, final, follows, Option("--hair"), ReadMesh, recopy);
                 var rebuilt = NifDocument.Read(outcome.Bytes);
                 var names = FaceParts.ShapeNames(rebuilt);
                 var newShape = FaceParts.FaceNode(rebuilt) is int fn ? rebuilt.Children(fn).FirstOrDefault(s => rebuilt.Name(s) == newId, -1) : -1;
@@ -98,12 +101,15 @@ public static class FaceCheck
                     };
                 }
                 var swapProblems = NifLayout.Validate(rebuilt, faceFile: true);
-                if (!names.Contains(newId) || names.Contains(oldId, StringComparer.OrdinalIgnoreCase)) swapProblems.Add("the shapes aren't the ones asked for");
+                if (!names.Contains(newId) || (oldId != newId && names.Contains(oldId, StringComparer.OrdinalIgnoreCase))) swapProblems.Add("the shapes aren't the ones asked for");
+                var physics = PhysicsChecks(rebuilt, final.Where(p => outcome.Added.Contains(p.EditorId) || outcome.Repair.StandIns.Contains(p.EditorId)).ToList(), ReadMesh, outcome.Repair.StandIns);
+                swapProblems.AddRange(physics.Problems);
                 failed |= swapProblems.Count > 0;
                 report["swap"] = new
                 {
                     shapes = names, blocks = rebuilt.Blocks.Count, size = outcome.Bytes.Length, outcome.Added, outcome.Removed, outcome.Fit, outcome.Notes,
-                    repairs = new { outcome.Repair.StandIns, outcome.Repair.Bones, outcome.Repair.Problems }, newShape = newInfo, problems = swapProblems,
+                    repairs = new { outcome.Repair.StandIns, outcome.Repair.Bones, outcome.Repair.Problems }, newShape = newInfo,
+                    physics = physics.Checked, problems = swapProblems,
                 };
                 if (Option("--out") is string outPath) File.WriteAllBytes(outPath, outcome.Bytes);
             }
@@ -116,6 +122,58 @@ public static class FaceCheck
         report["result"] = failed ? "FAILED" : "passed";
         Console.WriteLine(JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
         return failed ? 1 : 0;
+    }
+
+    /// <summary>
+    /// SMP-310: what a hair with physics needs from the face file, checked against the part's own mesh: each physics bone under the
+    /// same parent at the same local place as in the mesh (the chain from the head, as the game builds it from the mesh), each physics
+    /// shape (nothing to draw) with the mesh's own vertices, and each stand-in collapsed to one point so it collides with nothing.
+    /// </summary>
+    private static (List<string> Checked, List<string> Problems) PhysicsChecks(NifDocument nif, List<FaceParts.Part> parts, Func<string, byte[]?> readMesh, List<string> standIns)
+    {
+        List<string> done = [], problems = [];
+        var parentOf = new Dictionary<int, int>();
+        var byName = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var b = 0; b < nif.Blocks.Count; b++)
+            if (nif.IsNode(b)) { byName.TryAdd(nif.Name(b), b); foreach (var c in nif.Children(b)) parentOf[c] = b; }
+        var faceNode = FaceParts.FaceNode(nif);
+        foreach (var part in parts)
+        {
+            var shape = faceNode is int fn ? nif.Children(fn).FirstOrDefault(s => nif.Name(s) == part.EditorId, -1) : -1;
+            if (standIns.Contains(part.EditorId))
+            {
+                var points = shape >= 0 ? FaceBlend.Read(nif, shape) : null;
+                if (points == null || points.Distinct().Count() > 1) problems.Add($"{part.EditorId}: the stand-in isn't collapsed to one point");
+                else done.Add($"{part.EditorId}: stand-in, {points.Length} vertices on one point");
+                continue;
+            }
+            if (part.Model == null || readMesh(part.Model) is not byte[] bytes) continue;
+            var mesh = NifDocument.Read(bytes);
+            var meshParent = new Dictionary<int, int>();
+            for (var b = 0; b < mesh.Blocks.Count; b++) if (mesh.IsNode(b)) foreach (var c in mesh.Children(b)) meshParent[c] = b;
+            var bones = 0;
+            for (var b = 0; b < mesh.Blocks.Count; b++)
+            {
+                if (!mesh.IsNode(b) || mesh.Name(b) is not { Length: > 0 } name || name == "NPC" || name.StartsWith("NPC ", StringComparison.Ordinal) || !meshParent.ContainsKey(b)) continue;
+                if (!meshParent.TryGetValue(b, out var mp) || mesh.Name(mp) is var wantParent && wantParent == "") continue;
+                bones++;
+                if (!byName.TryGetValue(name, out var node)) { problems.Add($"{part.EditorId}: physics bone {name} is missing"); continue; }
+                var parent = parentOf.TryGetValue(node, out var p) ? nif.Name(p) : "(none)";
+                if (parent != wantParent) problems.Add($"{part.EditorId}: {name} is under {parent}, the mesh has it under {wantParent}");
+                var (t, _) = nif.Transform(node);
+                var (mt, _) = mesh.Transform(b);
+                if (t.Zip(mt).Any(x => Math.Abs(x.First - x.Second) > 1e-4)) problems.Add($"{part.EditorId}: {name} isn't where the mesh has it");
+            }
+            if (bones > 0) done.Add($"{part.EditorId}: {bones} physics bones placed as in its mesh");
+            if (shape >= 0 && nif.Int(shape, nif.ShaderAt(shape)) < 0)
+            {
+                var mine = FaceBlend.Read(nif, shape);
+                var theirs = FaceBlend.FirstShape(mesh);
+                if (mine == null || theirs == null || !mine.SequenceEqual(theirs)) problems.Add($"{part.EditorId}: the physics shape's vertices differ from its mesh");
+                else done.Add($"{part.EditorId}: physics shape with its mesh's {mine.Length} vertices");
+            }
+        }
+        return (done, problems);
     }
 
     private static bool SamePositions(NifDocument a, NifDocument b)
