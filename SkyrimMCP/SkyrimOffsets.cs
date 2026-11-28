@@ -84,39 +84,71 @@ public static class SkyrimOffsets
     };
 
     /// <summary>
-    /// Known cell/location IDs for teleportation
+    /// Known places for Teleport: a cell editor ID, or "ref:" and a map marker's form ID. Untracked bug A: Teleport("whiterun") was
+    /// refused. The five walled cities are worldspaces whose cells have no editor IDs, and most of the old entries (solitude,
+    /// windhelm, dawnstar...) named cells that don't exist; the Tamriel cell "Whiterun" lies outside the walls and isn't found by
+    /// editor ID. Each city and town now goes to its map marker, where fast travel puts the player (inside the gate for the walled
+    /// cities). Form IDs read from Skyrim.esm (2026-11-28); Skyrim.esm always loads first, so they are the same in every game.
     /// </summary>
     public static readonly Dictionary<string, string> Locations = new()
     {
-        // Major cities
-        { "whiterun", "whiterun" },
-        { "solitude", "solitude" },
-        { "windhelm", "windhelm" },
-        { "riften", "riften" },
-        { "markarth", "markarth" },
-        { "winterhold", "winterhold" },
-        { "dawnstar", "dawnstar" },
-        { "morthal", "morthal" },
-        { "falkreath", "falkreath" },
+        // Cities (map markers; the walled five are inside the gate)
+        { "whiterun", "ref:000162CE" },
+        { "solitude", "ref:0004D0F4" },
+        { "windhelm", "ref:00038436" },
+        { "riften", "ref:0001C390" },
+        { "markarth", "ref:0001C38A" },
+        { "winterhold", "ref:000177EF" },
+        { "dawnstar", "ref:0001773A" },
+        { "morthal", "ref:000177B0" },
+        { "falkreath", "ref:00017760" },
 
-        // Towns and settlements
-        { "riverwood", "riverwood" },
-        { "rorikstead", "rorikstead" },
-        { "ivarstead", "ivarstead" },
-        { "dragonbridge", "dragonbridge" },
-        { "karthwasten", "karthwasten" },
+        // Holds: their capital
+        { "whiterun_hold", "ref:000162CE" },
+        { "haafingar", "ref:0004D0F4" },
+        { "eastmarch", "ref:00038436" },
+        { "the_rift", "ref:0001C390" },
+        { "rift", "ref:0001C390" },
+        { "the_reach", "ref:0001C38A" },
+        { "reach", "ref:0001C38A" },
+        { "winterhold_hold", "ref:000177EF" },
+        { "the_pale", "ref:0001773A" },
+        { "pale", "ref:0001773A" },
+        { "hjaalmarch", "ref:000177B0" },
+        { "falkreath_hold", "ref:00017760" },
 
-        // Dungeons and locations
+        // Palaces and the College (map markers)
+        { "dragonsreach", "ref:000C44AD" },
+        { "blue_palace", "ref:000C44AB" },
+        { "palace_of_the_kings", "ref:000C44B3" },
+        { "mistveil_keep", "ref:000C44B1" },
+        { "understone_keep", "ref:000C44AF" },
+        { "college_of_winterhold", "ref:00046BDF" },
+        { "college", "ref:00046BDF" },
+
+        // Towns and settlements (map markers)
+        { "riverwood", "ref:000162A4" },
+        { "rorikstead", "ref:000177CC" },
+        { "ivarstead", "ref:00017791" },
+        { "dragon_bridge", "ref:00017753" },
+        { "dragonbridge", "ref:00017753" },
+        { "karthwasten", "ref:0001779A" },
+        { "kynesgrove", "ref:000177A1" },
+        { "shors_stone", "ref:000177D7" },
+        { "helgen", "ref:00017780" },
+
+        // Dungeons and landmarks
         { "bleak_falls_barrow", "bleakfallsbarrow01" },
-        { "helgen", "helgen" },
         { "high_hrothgar", "highhrothgar" },
-        { "skyhaven_temple", "skyhaventemple01" },
-        { "throat_of_the_world", "throatoftheworldpartb" },
+        { "skyhaven_temple", "skyhaventemple" },
+        { "sky_haven_temple", "skyhaventemple" },
+        { "throat_of_the_world", "ref:000162C4" },
 
         // Player homes
         { "breezehome", "whiterunbreezehome" },
         { "honeyside", "riftenhoneyside" },
         { "proudspire_manor", "solitudeproudspiremanor" },
+        { "proudspire", "solitudeproudspiremanor" },
         { "vlindrel_hall", "markarthvlindrelhall" },
         { "hjerim", "windhelmhjerim" },
         // Hearthfire homes (BUG-073: "lakeview manor" was refused; BYOHHouse1Exterior worked in game)
@@ -140,11 +172,13 @@ public static class SkyrimOffsets
     /// <summary>
     /// Try to resolve location name to cell ID
     /// </summary>
-    public static string? GetLocationCellId(string locationName)
-    {
-        var key = locationName.ToLower().Replace(" ", "_");
-        return Locations.TryGetValue(key, out var cellId) ? cellId : null;
-    }
+    public static string? GetLocationCellId(string locationName) =>
+        Locations.TryGetValue(LocationKey(locationName), out var cellId) ? cellId : null;
+
+    /// <summary>A place name as a Locations key: lower case, spaces and dashes as '_', apostrophes dropped ("Shor's Stone" -> shors_stone).</summary>
+    public static string LocationKey(string locationName) =>
+        string.Join("_", locationName.Trim().ToLowerInvariant().Replace("'", "").Replace('-', ' ').Replace('_', ' ')
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>
     /// Get all known item names

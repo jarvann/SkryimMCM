@@ -90,6 +90,71 @@ namespace SkyrimMCP::WorldManager {
         return best;
     }
 
+    namespace {
+        std::string Lower(std::string s) {
+            std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return s;
+        }
+
+        // Untracked bug A (Teleport("whiterun") refused): the cities have no cell called by their name. Whiterun, Solitude,
+        // Windhelm, Riften and Markarth are worldspaces whose cells have no editor IDs, and the Tamriel cell "Whiterun" isn't
+        // found by LookupByEditorID (exterior cells aren't in the game's editor ID map). A map marker carries the place's name
+        // and stands where fast travel puts the player, so names resolve to markers.
+        struct MarkerMatch {
+            RE::TESObjectREFR* exact = nullptr;
+            std::vector<RE::TESObjectREFR*> partial;
+            std::vector<std::string> partialNames;
+        };
+
+        // Map markers whose name is the query (any case), and those whose name contains it. Markers are persistent references
+        // in each worldspace's persistent cell.
+        MarkerMatch FindMapMarkers(const std::string& query) {
+            MarkerMatch m;
+            const auto want = Lower(query);
+            auto* data = RE::TESDataHandler::GetSingleton();
+            if (!data || want.empty()) return m;
+            for (auto* ws : data->GetFormArray<RE::TESWorldSpace>()) {
+                if (!ws || !ws->persistentCell) continue;
+                ws->persistentCell->ForEachReference([&](RE::TESObjectREFR* r) {
+                    if (!r || r->IsDisabled() || r->IsDeleted()) return RE::BSContainer::ForEachResult::kContinue;
+                    auto* extra = r->extraList.GetByType<RE::ExtraMapMarker>();
+                    if (!extra || !extra->mapData) return RE::BSContainer::ForEachResult::kContinue;
+                    const char* name = extra->mapData->locationName.GetFullName();
+                    if (!name || !name[0]) return RE::BSContainer::ForEachResult::kContinue;
+                    const auto have = Lower(name);
+                    if (have == want) {
+                        if (!m.exact) m.exact = r;
+                    } else if (have.find(want) != std::string::npos) {
+                        m.partial.push_back(r);
+                        m.partialNames.push_back(name);
+                    }
+                    return RE::BSContainer::ForEachResult::kContinue;
+                });
+            }
+            return m;
+        }
+
+        // A cell by editor ID in any case, from every form in memory (exterior cells included), as SearchForms finds them.
+        RE::TESObjectCELL* FindCellNoCase(const std::string& editorId) {
+            const auto want = Lower(editorId);
+            const auto& [allForms, lock] = RE::TESForm::GetAllForms();
+            RE::BSReadLockGuard readLock(lock);
+            if (!allForms) return nullptr;
+            for (auto& [id, form] : *allForms) {
+                if (!form || form->GetFormType() != RE::FormType::Cell) continue;
+                const char* ed = form->GetFormEditorID();
+                if (ed && ed[0] && Lower(ed) == want) return form->As<RE::TESObjectCELL>();
+            }
+            return nullptr;
+        }
+
+        std::string MarkerName(RE::TESObjectREFR* r) {
+            auto* extra = r ? r->extraList.GetByType<RE::ExtraMapMarker>() : nullptr;
+            const char* name = extra && extra->mapData ? extra->mapData->locationName.GetFullName() : nullptr;
+            return name && name[0] ? name : "";
+        }
+    }
+
     json Teleport(const std::string& cellId, const std::string& method) {
         // coc is kept as console command — MoveTo_Impl is private, and coc handles
         // all cell loading/transition logic (loading screens, cell attach, navmesh)
@@ -99,9 +164,63 @@ namespace SkyrimMCP::WorldManager {
         // counts, so nothing coc accepts is refused.
         // BUG-073: a teleport ran with the map open. Refuse while a menu pauses the game, as captures do (BUG-057).
         if (const auto blocked = Helpers::MoveBlocker(); !blocked.empty()) return {{"error", blocked}};
-        auto* target = RE::TESForm::LookupByEditorID(cellId);
+        // Untracked bug A: what the name means, in order: "ref:<form ID>" (the server's known places: map markers), an editor
+        // ID the game keeps (a cell, a reference, a location's marker), a map marker of that name, a cell editor ID in any case,
+        // then a map marker whose name contains it (only when that is a single one).
+        RE::TESForm* target = nullptr;
+        RE::TESObjectREFR* toRef = nullptr;
+        std::string resolvedAs;
+        if (cellId.rfind("ref:", 0) == 0) {
+            RE::FormID id = 0;
+            try {
+                id = Helpers::ParseFormId(cellId.substr(4));
+            } catch (...) {
+                return {{"error", "Bad reference ID in '" + cellId + "'"}};
+            }
+            toRef = RE::TESForm::LookupByID<RE::TESObjectREFR>(id);
+            if (!toRef) return {{"error", std::format("The place's marker {:08X} isn't in this game (a mod removed it?). Try its cell's editor ID (SearchForms type 'cell').", id)}};
+            target = toRef;
+            resolvedAs = "known place";
+        }
         if (!target) {
-            return {{"error", "No cell with the editor ID '" + cellId + "'. Find one with SearchForms(type: 'cell') or use a known location name."}};
+            target = RE::TESForm::LookupByEditorID(cellId);
+            if (target) {
+                if (auto* ref = target->As<RE::TESObjectREFR>()) toRef = ref;
+                else if (auto* loc = target->As<RE::BGSLocation>()) {
+                    auto marker = loc->worldLocMarker.get();
+                    if (!marker) return {{"error", "'" + cellId + "' is a location with no marker to move to. Use one of its cells (SearchForms type 'cell')."}};
+                    toRef = marker.get();
+                } else if (!target->As<RE::TESObjectCELL>()) {
+                    return {{"error", "'" + cellId + "' isn't a cell, a reference or a location. Find a cell with SearchForms(type: 'cell') or use a place's name."}};
+                }
+                resolvedAs = "editor ID";
+            }
+        }
+        MarkerMatch markers;
+        if (!target) {
+            markers = FindMapMarkers(cellId);
+            if (markers.exact) {
+                target = toRef = markers.exact;
+                resolvedAs = "map marker";
+            }
+        }
+        if (!target) {
+            if (auto* cell = FindCellNoCase(cellId)) {
+                target = cell;
+                resolvedAs = "cell editor ID";
+            }
+        }
+        if (!target && markers.partial.size() == 1) {
+            target = toRef = markers.partial.front();
+            resolvedAs = "map marker";
+        }
+        if (!target) {
+            if (markers.partial.size() > 1) {
+                std::string names;
+                for (std::size_t i = 0; i < markers.partialNames.size() && i < 10; ++i) names += (i ? ", " : "") + markers.partialNames[i];
+                return {{"error", "'" + cellId + "' matches several places: " + names + ". Say which one."}};
+            }
+            return {{"error", "No place, map marker or cell called '" + cellId + "'. Find a cell with SearchForms(type: 'cell') or use a place's name as the map shows it."}};
         }
         // BUG-071: coc runs the loading screen inside the call, so a slow load timed the request out though the move worked.
         // Start it on the next frame and return at once; the server waits for the cell to change.
@@ -124,9 +243,17 @@ namespace SkyrimMCP::WorldManager {
         std::string used = "coc";
         std::string how;
         RE::TESObjectREFR* to = nullptr;
-        if (method != "coc") {
+        if (toRef) {
+            // A map marker or other reference: moved to it natively whatever the method (coc takes cells only).
+            to = toRef;
+            const auto name = MarkerName(toRef);
+            how = name.empty() ? std::format("reference {:08X}", toRef->GetFormID()) : std::format("map marker {:08X} ({})", toRef->GetFormID(), name);
+        } else if (method != "coc") {
             if (auto* cell = target->As<RE::TESObjectCELL>()) to = MoveTargetIn(cell, how);
         }
+        // coc with the cell's own editor ID (the name may have matched in another case).
+        std::string cocName = cellId;
+        if (const char* ed = target->GetFormEditorID(); !toRef && ed && ed[0]) cocName = ed;
         if (to) {
             used = "marker";
             const RE::FormID toId = to->GetFormID();
@@ -136,13 +263,15 @@ namespace SkyrimMCP::WorldManager {
                 if (p && ref) p->MoveTo(ref);
             });
         } else {
-            TaskQueue::Post([cellId]() { Helpers::ExecuteConsoleCommand("coc " + cellId); });
+            TaskQueue::Post([cocName]() { Helpers::ExecuteConsoleCommand("coc " + cocName); });
         }
         json result = {{"moving", true}, {"cell", cellId}, {"targetFormId", std::format("{:08X}", target->GetFormID())},
-                       {"markerId", markerId}, {"method", used}};
+                       {"markerId", markerId}, {"method", used}, {"resolvedAs", resolvedAs}};
         if (!how.empty()) result["movedTo"] = how;
         else if (method != "coc") result["note"] = "No marker or door found in that cell: used the console move (a frozen frame instead of a loading screen).";
-        if (const char* name = target->GetName(); name && name[0]) result["targetName"] = name;
+        if (toRef && method == "coc") result["note"] = "A place's map marker: moved there natively (the console move takes cells only).";
+        if (const auto markerName = MarkerName(toRef); !markerName.empty()) result["targetName"] = markerName;
+        else if (const char* name = target->GetName(); name && name[0]) result["targetName"] = name;
         return result;
     }
 
