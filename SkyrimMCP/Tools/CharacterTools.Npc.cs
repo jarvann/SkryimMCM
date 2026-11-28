@@ -534,7 +534,15 @@ public partial class CharacterTools
                     ?? spawned?["female"]?.GetValue<bool>() ?? false;
                 var changed = await _pipe.SendRequestAsync("set_npc_voice", new JsonObject { ["refId"] = refId, ["voice"] = female ? "00013ADD" : "00013AD2" });
                 if (changed?["voiceStableId"] is JsonNode stable && spawned?["faceData"] is JsonObject fd) fd["voice"] = stable.DeepClone();
-                note = $"Its voice had no follower lines, so it now has {changed?["voice"] ?? changed?["voiceId"]}.";
+                var newVoice = changed?["voice"] ?? changed?["voiceId"];
+                // Steam 2026-11-28: the reply kept set_follower's voice (MaleCondescending, no follower lines) beside this note.
+                if (set is JsonObject setObj && changed?["error"] == null)
+                {
+                    setObj["voiceWas"] = setObj["voice"]?.DeepClone();
+                    setObj["voice"] = newVoice?.DeepClone();
+                    setObj["voiceHasFollowerLines"] = true;
+                }
+                note = $"Its voice had no follower lines, so it now has {newVoice}.";
             }
             else note = "This voice has no follower lines, so the recruit dialogue won't appear. Give it one of followerVoices.";
         }
