@@ -731,6 +731,95 @@ namespace SkyrimMCP::AppearanceManager {
         return result;
     }
 
+    namespace {
+        // FEAT-310: what a face file needs to know of a head part: its mesh, the texture set the game draws it with (the record's, not
+        // the mesh's), where it comes from, and the extra parts that come with it (a hair's hairline, a physics collision part).
+        json PartDetail(RE::BGSHeadPart* part, bool extra, int depth) {
+            json p = DescribePart(part);
+            p["extra"] = extra;
+            if (const char* model = part->GetModel(); model && model[0]) p["model"] = model;
+            if (auto* file = part->GetFile(0)) p["stableId"] = std::format("{}|{:06X}", file->GetFilename(), part->GetLocalFormID());
+            json textures = nullptr;
+            if (auto* set = part->textureSet) {
+                textures = json::array();
+                for (auto& texture : set->textures) textures.push_back(texture.textureName.c_str() ? texture.textureName.c_str() : "");
+            }
+            p["textures"] = textures;
+            json extras = json::array();
+            if (depth < 4) {
+                for (auto* e : part->extraParts) {
+                    if (e) extras.push_back(PartDetail(e, true, depth + 1));
+                }
+            }
+            p["extraParts"] = extras;
+            return p;
+        }
+    }
+
+    json HeadPartPlan(const std::string& refId, const std::string& part, const std::string& type, int index, bool remove) {
+        auto* actor = Helpers::ResolveActor(refId);
+        if (!actor) return {{"error", "Actor not found: " + refId}};
+        auto* npc = actor->GetActorBase();
+        if (!npc) return {{"error", "Actor has no base record"}};
+        if (npc->HasOverlays()) return {{"error", "This character uses head part overlays; changing them isn't supported"}};
+
+        std::vector<RE::BGSHeadPart*> parts;
+        for (int i = 0; npc->headParts && i < npc->numHeadParts; i++) {
+            if (npc->headParts[i]) parts.push_back(npc->headParts[i]);
+        }
+        auto list = [](const std::vector<RE::BGSHeadPart*>& from) {
+            json out = json::array();
+            for (auto* p : from) out.push_back(PartDetail(p, false, 0));
+            return out;
+        };
+        json result = {{"actor", ActorLabel(actor)}, {"baseId", std::format("{:08X}", npc->GetFormID())}, {"name", actor->GetName() ? actor->GetName() : ""}, {"current", list(parts)},
+                       {"sex", npc->GetSex() == RE::SEX::kFemale ? "female" : "male"}, {"race", npc->race ? json(npc->race->GetName()) : json(nullptr)},
+                       {"teammate", actor->IsPlayerTeammate()}, {"loaded", actor->Get3D(false) != nullptr}};
+        if (part.empty() && type.empty()) return result;
+
+        std::vector<RE::BGSHeadPart*> after = parts;
+        std::string error;
+        if (remove) {
+            RE::BGSHeadPart* target = nullptr;
+            if (!part.empty()) {
+                target = FindPart(npc, part, "", -1, error);
+                if (!target) return {{"error", error}};
+            } else {
+                const int t = HeadPartTypeFromName(type);
+                if (t < 0) return {{"error", "Pass part (FormID or editor ID, from GetAppearance), or type"}};
+                target = npc->GetCurrentHeadPartByType(static_cast<RE::BGSHeadPart::HeadPartType>(t));
+                if (target && target->type.get() == RE::BGSHeadPart::HeadPartType::kMisc)
+                    return {{"error", "Several misc parts can be worn at once; pass part with the FormID of the one to remove"}, {"current", CurrentParts(npc)}};
+            }
+            if (!target) return {{"error", "The character has no part of that type"}, {"current", CurrentParts(npc)}};
+            const auto t = target->type.get();
+            if (t == RE::BGSHeadPart::HeadPartType::kFace || t == RE::BGSHeadPart::HeadPartType::kEyes)
+                return {{"error", "The face and eyes can't be removed, only replaced (SetHeadPart)"}};
+            const auto it = std::find(after.begin(), after.end(), target);
+            if (it == after.end()) return {{"error", EditorIdOf(target) + " isn't one of this character's head parts"}, {"current", CurrentParts(npc)}};
+            after.erase(it);
+            result["removes"] = PartDetail(target, false, 0);
+        } else {
+            auto* newPart = FindPart(npc, part, type, index, error);
+            if (!newPart) return {{"error", error}};
+            if (newPart->IsExtraPart()) return {{"error", EditorIdOf(newPart) + " is an extra part (added with its main part); pick the main part instead"}};
+            const auto newType = newPart->type.get();
+            if (newType == RE::BGSHeadPart::HeadPartType::kFace)
+                return {{"error", "Changing the face part isn't supported: it carries the face shape and would distort the head"}};
+            auto* oldPart = newType == RE::BGSHeadPart::HeadPartType::kMisc ? nullptr : npc->GetCurrentHeadPartByType(newType);
+            if (oldPart == newPart || std::find(parts.begin(), parts.end(), newPart) != parts.end()) result["unchanged"] = true;
+            else if (oldPart) std::replace(after.begin(), after.end(), oldPart, newPart);
+            else after.push_back(newPart);
+            result["part"] = PartDetail(newPart, false, 0);
+            result["replaces"] = oldPart && oldPart != newPart ? PartDetail(oldPart, false, 0) : json(nullptr);
+            auto choices = HeadPartChoices(npc, static_cast<int>(std::to_underlying(newType)), "editorId");
+            if (std::find(choices.begin(), choices.end(), newPart) == choices.end())
+                result["warnings"] = json::array({"This part isn't in the character menu's list for this race and sex (not playable, other sex or race); it may not fit."});
+        }
+        result["after"] = list(after);
+        return result;
+    }
+
     json HeadPartTint(int partType, const std::string& color, bool fromHairColor) {
         auto* player = RE::PlayerCharacter::GetSingleton();
         auto* npc = player ? player->GetActorBase() : nullptr;

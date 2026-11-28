@@ -38,6 +38,12 @@ class Program
             }
             return;
         }
+        // FEAT-310: `--face-check <face.nif> [...]` checks the face file tools on a real face file without the game (Face/FaceCheck.cs).
+        if (args.Length >= 2 && args[0] == "--face-check")
+        {
+            Environment.ExitCode = Face.FaceCheck.Run(args);
+            return;
+        }
         if (args.Length >= 2 && args[0] == "--scan-save")
         {
             foreach (var path in args.Skip(1))

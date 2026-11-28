@@ -73,7 +73,7 @@ public static class FaceBlend
     }
 
     // The values at the four nearest points, by distance; full within 'near', fading to nothing at 'far'.
-    private static Vector3 Interpolate(Vector3 at, Vector3[] points, Vector3[] values, float near, float far)
+    internal static Vector3 Interpolate(Vector3 at, Vector3[] points, Vector3[] values, float near, float far)
     {
         Span<float> d = [float.MaxValue, float.MaxValue, float.MaxValue, float.MaxValue];
         Span<int> k = [-1, -1, -1, -1];
@@ -100,7 +100,7 @@ public static class FaceBlend
         return sum / weights * Math.Clamp((far - nearest) / (far - near), 0f, 1f);
     }
 
-    private static Vector3[]? Head(NifDocument nif, out int shape)
+    internal static Vector3[]? Head(NifDocument nif, out int shape)
     {
         for (shape = 0; shape < nif.Blocks.Count; shape++)
             if (nif.TypeOf(shape) == "BSDynamicTriShape" && nif.Lighting(shape)?.Type == 4) return Read(nif, shape);
@@ -108,14 +108,14 @@ public static class FaceBlend
         return null;
     }
 
-    private static Vector3[]? FirstShape(NifDocument nif)
+    internal static Vector3[]? FirstShape(NifDocument nif)
     {
         for (var s = 0; s < nif.Blocks.Count; s++) if (nif.TypeOf(s) == "BSDynamicTriShape" && Read(nif, s) is { Length: > 0 } p) return p;
         return null;
     }
 
     // BSDynamicTriShape ends with its vertex positions (four floats each), after their size; the vertex count follows the triangle count.
-    private static (int At, int Count)? Dynamic(NifDocument nif, int shape)
+    internal static (int At, int Count)? Dynamic(NifDocument nif, int shape)
     {
         var b = nif.Blocks[shape];
         var count = BitConverter.ToUInt16(b, nif.AlphaAt(shape) + 4 + 8 + 2);
@@ -123,7 +123,7 @@ public static class FaceBlend
         return count > 0 && at >= 4 && BitConverter.ToInt32(b, at - 4) == 16 * count ? (at, count) : null;
     }
 
-    private static Vector3[]? Read(NifDocument nif, int shape)
+    internal static Vector3[]? Read(NifDocument nif, int shape)
     {
         if (Dynamic(nif, shape) is not { } d) return null;
         var b = nif.Blocks[shape];
@@ -135,7 +135,7 @@ public static class FaceBlend
 
     private static bool InCharacterSpace(Vector3[] raw) => raw.Average(p => p.Z) > 60f;
 
-    private static void Write(NifDocument nif, int shape, Vector3[] headSpace)
+    internal static void Write(NifDocument nif, int shape, Vector3[] headSpace)
     {
         var d = Dynamic(nif, shape)!.Value;
         var b = nif.Blocks[shape];

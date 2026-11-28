@@ -847,6 +847,34 @@ namespace SkyrimMCP::NPCManager {
         }
     }
 
+    namespace {
+        // FEAT-310: gives the record exactly these head parts (extra parts come with them when the head is built). Parts it shouldn't
+        // have are taken out in place: the game owns the array and frees it whole. True when anything changed.
+        bool SetHeadParts(RE::TESNPC* npc, const std::vector<RE::BGSHeadPart*>& wanted) {
+            bool changed = false;
+            for (std::int8_t i = 0; npc->headParts && i < npc->numHeadParts;) {
+                if (auto* part = npc->headParts[i]; part && std::find(wanted.begin(), wanted.end(), part) != wanted.end()) {
+                    ++i;
+                    continue;
+                }
+                for (std::int8_t k = i; k + 1 < npc->numHeadParts; ++k) npc->headParts[k] = npc->headParts[k + 1];
+                npc->headParts[npc->numHeadParts - 1] = nullptr;
+                --npc->numHeadParts;
+                changed = true;
+            }
+            for (auto* part : wanted) {
+                bool has = false;
+                for (std::int8_t i = 0; npc->headParts && i < npc->numHeadParts; ++i) has = has || npc->headParts[i] == part;
+                if (!has) {
+                    npc->ChangeHeadPart(part);
+                    changed = true;
+                }
+            }
+            if (changed) npc->AddChange(RE::TESNPC::ChangeFlags::kFace);
+            return changed;
+        }
+    }
+
     json SetNpcVoice(const std::string& refId, const std::string& voice) {
         RE::TESForm* form = nullptr;
         try { form = RE::TESForm::LookupByID(Helpers::ParseFormId(refId)); } catch (...) {}
@@ -911,7 +939,23 @@ namespace SkyrimMCP::NPCManager {
                     }
                 }
             }
-            result["slots"].push_back({{"slot", slot}, {"used", used}, {"changed", changed}, {"colours", colours}});
+            // FEAT-310: once SkyLink changed a slot character's head parts it keeps them here, because the face file now has the new ones:
+            // a save from before the change still has the old parts, and the game would refuse the face file (a head without skin).
+            // A part whose mod is gone leaves the record as it is.
+            bool parts = false;
+            json missingParts = json::array();
+            if (used && entry.contains("headParts") && entry["headParts"].is_array() && !entry["headParts"].empty()) {
+                std::vector<RE::BGSHeadPart*> wanted;
+                for (const auto& id : entry["headParts"]) {
+                    auto* f = id.is_string() ? FromStableId(id.get<std::string>()) : nullptr;
+                    if (auto* part = f ? f->As<RE::BGSHeadPart>() : nullptr) wanted.push_back(part);
+                    else missingParts.push_back(id);
+                }
+                if (missingParts.empty() && SetHeadParts(npc, wanted)) parts = changed = true;
+            }
+            json slotResult = {{"slot", slot}, {"used", used}, {"changed", changed}, {"colours", colours}, {"headParts", parts}};
+            if (!missingParts.empty()) slotResult["missingHeadParts"] = missingParts;
+            result["slots"].push_back(slotResult);
             if ((changed || colours) && used && entry.contains("refId") && entry["refId"].is_string()) {
                 RE::TESForm* r = nullptr;
                 try { r = RE::TESForm::LookupByID(Helpers::ParseFormId(entry["refId"].get<std::string>())); } catch (...) {}

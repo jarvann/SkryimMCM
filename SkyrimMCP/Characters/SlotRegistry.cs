@@ -242,6 +242,46 @@ public static class SlotRegistry
         }
     }
 
+    /// <summary>
+    /// FEAT-310: replaces a slot's face mesh (the tint stays), keeping the old one in SkyLink's folder (face-backups, the last five per
+    /// slot) so a change can be undone by hand. Written over the file in place: the game reads a file it listed at start again, under MO2
+    /// too, but may not see a new one (FEAT-305). Null when done, else why not.
+    /// </summary>
+    public static string? WriteFaceMesh(string slotObjectId, byte[] mesh, out string? backup)
+    {
+        backup = null;
+        if (FaceFiles(slotObjectId) is not { } files) return "the game's Data folder wasn't found";
+        if (!File.Exists(files.mesh)) return "the character has no face file to replace";
+        try
+        {
+            var folder = Path.Combine(SkyLinkSettings.Folder, "face-backups");
+            Directory.CreateDirectory(folder);
+            backup = Path.Combine(folder, $"{slotObjectId}-{DateTime.Now:yyyyMMdd-HHmmss}.nif");
+            File.Copy(files.mesh, backup, overwrite: true);
+            foreach (var old in Directory.EnumerateFiles(folder, slotObjectId + "-*.nif").OrderByDescending(f => f, StringComparer.Ordinal).Skip(5))
+                File.Delete(old);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"couldn't keep a copy of the old face file ({ex.Message}), so it wasn't replaced"; }
+        try
+        {
+            File.WriteAllBytes(files.mesh, mesh);
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            try { File.Copy(backup, files.mesh, overwrite: true); } catch (Exception again) when (again is IOException or UnauthorizedAccessException) { }
+            return $"couldn't write the face file: {ex.Message}";
+        }
+    }
+
+    /// <summary>A reference ID as the registry keeps it (8 upper-case hex digits), from what a caller typed ("0x...", lower case).</summary>
+    public static string NormalRef(string refId)
+    {
+        var r = refId.Trim();
+        if (r.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) r = r[2..];
+        return r.Length is > 0 and <= 8 && r.All(Uri.IsHexDigit) ? r.ToUpperInvariant().PadLeft(8, '0') : refId.Trim();
+    }
+
     // A FaceGen mesh's tint: RaceMenu's export names ...\SKSE\Plugins\CharGen\<name>.dds, the game's own ...\FaceTint\<plugin>\<id>.dds.
     private static bool IsFaceTint(string path)
     {

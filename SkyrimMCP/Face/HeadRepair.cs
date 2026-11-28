@@ -17,7 +17,9 @@ public static partial class HeadRepair
 
     /// <param name="parts">The character's head parts: editor ID and mesh path (null or empty when it has none).</param>
     /// <param name="readMesh">A mesh by its path, or null when no such file exists.</param>
-    public static Result Repair(byte[] mesh, IReadOnlyList<(string EditorId, string? Model)> parts, Func<string, byte[]?> readMesh)
+    /// <param name="leftOut">Why a part with an installed mesh has no shape in the file (FEAT-310 passes its own reason).</param>
+    public static Result Repair(byte[] mesh, IReadOnlyList<(string EditorId, string? Model)> parts, Func<string, byte[]?> readMesh,
+        string leftOut = "RaceMenu didn't export it, so it won't be seen on this character")
     {
         var nif = NifDocument.Read(mesh);
         List<string> textures = [], standIns = [], bones = [], problems = [];
@@ -65,7 +67,7 @@ public static partial class HeadRepair
             standIns.Add(editorId);
             problems.Add(Source(model) == null
                 ? $"{editorId}: its mesh ({model}) isn't installed, so it shows nothing in any face"
-                : $"{editorId}: RaceMenu didn't export it, so it won't be seen on this character");
+                : $"{editorId}: {leftOut}");
         }
 
         // 3. Physics markers: a hair's mesh names its physics file in an "HDT Skinned Mesh Physics Object" string on its root, and the
@@ -148,7 +150,7 @@ public static partial class HeadRepair
         nif.AddChild(faceNode, shape);
     }
 
-    private static (float[] Translation, float[] Rotation)? RelativeToHead(NifDocument nif, string bone)
+    internal static (float[] Translation, float[] Rotation)? RelativeToHead(NifDocument nif, string bone)
     {
         var parent = new Dictionary<int, int>();
         var node = -1;
