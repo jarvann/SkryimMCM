@@ -38,6 +38,13 @@ class Program
             }
             return;
         }
+        // FEAT-294/295: `dotnet SkyrimMCP.dll --check-records <game Data folder> <output folder>` writes test plugins with dialogue and
+        // packages, reads them back and prints the checks (run from WSL; no game needed, only Skyrim.esm for the package copies).
+        if (args.Length >= 3 && args[0] == "--check-records")
+        {
+            Environment.ExitCode = Checks.RecordChecks.Run(args[1], args[2]);
+            return;
+        }
         if (args.Length >= 2 && args[0] == "--scan-save")
         {
             foreach (var path in args.Skip(1))
@@ -81,6 +88,10 @@ class Program
             .WithStdioServerTransport()
             .WithToolsFromAssembly();
 
-        await builder.Build().RunAsync();
+        var app = builder.Build();
+        // FEAT-294 hook (FEAT-293 connects here): character lines are spoken with the IVoiceSynth registered above; null (none
+        // registered) leaves them as subtitles with silent voice files.
+        Dialogue.DialogueVoice.Synth = app.Services.GetService<Voice.IVoiceSynth>();
+        await app.RunAsync();
     }
 }

@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
+using SkyrimMCP.Dialogue;
 using SkyrimMCP.Face;
 using SkyrimMCP.Plugins;
 
@@ -27,9 +28,11 @@ public partial class CharacterTools
         "marker). textureSize: of the face's skin texture (1024 or 2048). author: shown in the plugin. dryRun (default true) says what would be made, " +
         "with the requirements and whose meshes the face file contains (permission to share those is theirs to give). family: for a character with a " +
         "Player Family role, ask the player too, then pass it: true keeps the role (the faction is in SkyLinkAI.esp, so the mod then " +
-        "needs SkyLink AI installed, a master), false drops it (fully standalone). To see it: install it, remove the spawned one, start a save.")]
+        "needs SkyLink AI installed, a master), false drops it (fully standalone). dialogue (default true when there are approved lines): the " +
+        "character's own lines (WriteCharacterLine) as real dialogue with their voice files, spoken or silent. behaviour (default true when set): " +
+        "the routine from SetCharacterBehaviour. To see it: install it, remove the spawned one, start a save.")]
     public async Task<object> ExportCharacter(string refId, string modName, string? author = null, string outfit = "worn", bool? follower = null,
-        string? home = null, int textureSize = 1024, bool? family = null, bool? marryable = null, bool dryRun = true)
+        string? home = null, int textureSize = 1024, bool? family = null, bool? marryable = null, bool dryRun = true, bool? dialogue = null, bool? behaviour = null)
     {
         modName = (modName ?? "").Trim();
         if (modName.EndsWith(".esp", StringComparison.OrdinalIgnoreCase)) modName = modName[..^4];
@@ -120,21 +123,73 @@ public partial class CharacterTools
         // The recruit line asks for an ally: the relationship is written, as vanilla does for housecarls (an exported one had none).
         if (isFollower || marry || entry["family"]?.GetValue<string?>() != null)
             records.Add(new NewPlayerRelationship { EditorId = id + "PlayerRelationship", ObjectId = 0x804, Npc = id, Rank = 1 });
+        // FEAT-295: the routine, as packages the Character alias runs, each place an alias of this quest at a lasting base game
+        // reference near it (the home marker when home has none). DialogueFollower (priority 50) still wins while following.
+        var behaviourNotes = new List<string>();
+        var routinePackages = new List<NewPackage>();
+        var placeAliases = new List<NewAlias>();
+        if (behaviour != false && entry["behaviour"] is JsonObject routine && routine["plan"] is JsonObject plan)
+        {
+            var aliasFor = new Dictionary<int, uint>();
+            var byRef = new Dictionary<string, uint>(StringComparer.OrdinalIgnoreCase) { [homeRef] = 0 };
+            foreach (var (placeIndex, key) in new[] { (Behaviour.Home, "home"), (Behaviour.Work, "work"), (Behaviour.Guard, "guard") })
+            {
+                if (routine["places"]?[key] is not JsonObject at) continue;
+                var lasting = at["lasting"]?["stableId"]?.ToString();
+                if (lasting == null && placeIndex == Behaviour.Home) { aliasFor[placeIndex] = 0; continue; }
+                if (lasting == null) continue;
+                if (!byRef.TryGetValue(lasting, out var alias))
+                {
+                    alias = (uint)(2 + placeAliases.Count);
+                    byRef[lasting] = alias;
+                    placeAliases.Add(new NewAlias(alias, char.ToUpperInvariant(key[0]) + key[1..] + "Place", Forced: lasting, Flags: 0x2));
+                }
+                aliasFor[placeIndex] = alias;
+            }
+            if (aliasFor.TryGetValue(Behaviour.Home, out var homeAlias)) aliasFor[Behaviour.Sleep] = homeAlias;
+            routinePackages = Behaviour.ExportPackages(id, id + "Home", plan, aliasFor, behaviourNotes);
+            records.AddRange(routinePackages);
+        }
+        else if (behaviour == true) return new { error = $"{data["name"]} has no routine (SetCharacterBehaviour gives one)." };
         // Starts with the game and keeps running: the character is made once, at the marker.
         records.Add(new NewQuest
         {
             EditorId = id + "Home", ObjectId = 0x803, StartGameEnabled = true, RunOnce = true, Priority = 10,
-            Aliases = [new NewAlias(0, "Home", Forced: homeRef), new NewAlias(1, "Character", Create: id, CreateAt: 0)],
+            Aliases = [new NewAlias(0, "Home", Forced: homeRef), new NewAlias(1, "Character", Create: id, CreateAt: 0, Packages: routinePackages.Select(p => p.EditorId).ToList()), .. placeAliases],
         });
+        // FEAT-294: the approved lines as the character's own dialogue.
+        List<VoiceLine> voiceLines = [];
+        string? talkQuest = null;
+        var approvedLines = new List<JsonObject>();
+        JsonObject? lineEntry = null;
+        try { lineEntry = DialogueStore.Existing(slot.GetValue<int>(), refId); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException) { return new { error = "dialogue.json couldn't be read: " + ex.Message }; }
+        if (lineEntry != null) approvedLines = DialogueStore.Lines(lineEntry).Where(l => l["approved"]?.GetValue<bool>() == true).ToList();
+        var voiceType = forms.FirstOrDefault(f => f["kind"]?.ToString() == "voice")?["editorId"]?.ToString();
+        if (dialogue == true && approvedLines.Count == 0) return new { error = $"{data["name"]} has no approved lines (WriteCharacterLine, then AuditionCharacterLine to approve)." };
+        if (dialogue != false && approvedLines.Count > 0)
+        {
+            if (voiceType == null) return new { error = "The character's voice type has no editor ID, so the voice files' folder can't be named. Export with dialogue false, or give them a game voice (MakeFollower voice)." };
+            try
+            {
+                var (talkRecords, voice, quest) = DialogueExport.Build(id, id, approvedLines);
+                records.AddRange(talkRecords);
+                voiceLines = voice;
+                talkQuest = quest;
+            }
+            catch (ArgumentException ex) { return new { error = "A line can't be written: " + ex.Message }; }
+        }
 
         var plugin = modName + ".esp";
         BuiltPlugin built;
+        NewPlugin spec;
         try
         {
             LoadOrderState? lo = null;
             try { lo = LoadOrder.Read(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             int? Position(string m) { var b = Array.FindIndex(LoadOrder.BaseMasters, x => x.Equals(m, StringComparison.OrdinalIgnoreCase)); return b >= 0 ? b : lo?.IndexOf(m); }
-            built = PluginWriter.Build(new NewPlugin { Name = plugin, Author = author ?? "", Description = $"{data["name"]}, made with SkyLink AI.", Light = true, Masters = ["Skyrim.esm"], Records = records }, Position);
+            spec = new NewPlugin { Name = plugin, Author = author ?? "", Description = $"{data["name"]}, made with SkyLink AI.", Light = true, Masters = ["Skyrim.esm"], Records = records };
+            built = PluginWriter.Build(spec, Position, reference => GameRecords.Read(reference, type: "PACK"));
         }
         catch (ArgumentException ex) { return new { error = ex.Message }; }
         if (family != true && built.Masters.Any(m => m.Equals("SkyLinkAI.esp", StringComparison.OrdinalIgnoreCase)))
@@ -172,8 +227,64 @@ public partial class CharacterTools
             [plugin] = built.Bytes,
             [$@"meshes\actors\character\facegendata\facegeom\{plugin}\{objectId}.nif"] = mesh,
             [$@"textures\actors\character\facegendata\facetint\{plugin}\{objectId}.dds"] = tint,
-            [$"{modName} README.txt"] = Encoding.UTF8.GetBytes(Readme(modName, data, built, requirements, embedded, worn.Count, isFollower, family == true ? familyRole : null)),
         };
+        // FEAT-294: a voice file for every response, where the game looks for it: the spoken clip, made now if speech is set up and it
+        // wasn't auditioned with speech, else a silent one the length of the words (the subtitle stays up that long).
+        var (spoken, silent) = (0, 0);
+        string? speechNote = null;
+        if (talkQuest != null)
+        {
+            var (speechReady, speechWhy) = DialogueVoice.Check();
+            var ttsVoice = lineEntry?["ttsVoice"]?.ToString();
+            var linesChanged = false;
+            foreach (var v in voiceLines)
+            {
+                var formId = built.Assigned.First(a => a.EditorId.Equals(v.InfoKey, StringComparison.OrdinalIgnoreCase)).FormId;
+                var path = PluginWriter.VoicePath(plugin, voiceType!, talkQuest, v.TopicEditorId, formId, v.Response);
+                var clip = DialogueStore.Clip(v.Line, v.Index, v.Text);
+                if (clip == null && !dryRun && speechReady && ttsVoice != null)
+                {
+                    try
+                    {
+                        var folder2 = DialogueStore.ClipFolder(slot.GetValue<int>());
+                        Directory.CreateDirectory(folder2);
+                        var (made, why) = await DialogueVoice.Synth!.SynthesizeAsync(v.Text, ttsVoice, folder2, CancellationToken.None);
+                        if (made != null)
+                        {
+                            var clips = v.Line["clips"] as JsonArray ?? [];
+                            v.Line["clips"] = clips;
+                            clips.Add(new JsonObject { ["index"] = v.Index, ["text"] = v.Text, ["wav"] = made.WavPath, ["lip"] = made.LipPath, ["seconds"] = made.Seconds });
+                            clip = DialogueStore.Clip(v.Line, v.Index, v.Text);
+                            linesChanged = true;
+                        }
+                        else speechNote = "Some lines were left silent: " + why;
+                    }
+                    catch (Exception ex) when (ex is IOException or HttpRequestException or InvalidOperationException or UnauthorizedAccessException or TaskCanceledException)
+                    {
+                        speechNote = "Some lines were left silent: " + ex.Message;
+                    }
+                }
+                try
+                {
+                    if (clip != null)
+                    {
+                        files[path + ".wav"] = File.ReadAllBytes(clip["wav"]!.ToString());
+                        if (clip["lip"]?.ToString() is string lip && File.Exists(lip)) files[path + ".lip"] = File.ReadAllBytes(lip);
+                        spoken++;
+                        continue;
+                    }
+                }
+                catch (IOException ex) { speechNote = $"A clip couldn't be read ({ex.Message}); that response is silent."; }
+                files[path + ".wav"] = DialogueVoice.SilentWav(DialogueVoice.SecondsFor(v.Text));
+                silent++;
+            }
+            if (linesChanged && lineEntry != null && SaveLines(slot.GetValue<int>(), lineEntry) is string unsaved) speechNote = unsaved;
+            if (silent > 0 && speechNote == null) speechNote = speechReady ? (ttsVoice == null ? "No speech voice chosen (AuditionCharacterLine ttsVoice), so lines are silent." : dryRun ? "Lines not spoken yet are made when it is written." : null) : speechWhy;
+            // Start-game-enabled quests with dialogue need the plugin's SEQ file, or the lines can be missing on a save that had no mod before.
+            files[$@"seq\{Path.GetFileNameWithoutExtension(plugin)}.seq"] = PluginWriter.SeqFile(spec, built);
+        }
+        files[$"{modName} README.txt"] = Encoding.UTF8.GetBytes(Readme(modName, data, built, requirements, embedded, worn.Count, isFollower, family == true ? familyRole : null,
+            talkQuest == null ? null : approvedLines, routinePackages.Count));
         if (!dryRun)
         {
             try
@@ -206,6 +317,12 @@ public partial class CharacterTools
         {
             dryRun, character = data["name"]?.ToString(), plugin, masters = built.Masters, light = (built.Flags & 0x200) != 0,
             follower = isFollower, marryable = marry, family = family == true ? $"{familyRole} (rank {familyRank}, needs SkyLink AI)" : null, outfitItems = worn.Count,
+            dialogue = talkQuest == null ? (approvedLines.Count == 0 ? "none (no approved lines)" : "left out") : (object)new
+            {
+                lines = approvedLines.Count, responses = voiceLines.Count, spoken, silent, voiceFolder = $@"sound\voice\{plugin}\{voiceType}", speech = speechNote,
+                notApproved = lineEntry == null ? 0 : DialogueStore.Lines(lineEntry).Count(l => l["approved"]?.GetValue<bool>() != true),
+            },
+            routine = routinePackages.Count == 0 ? null : new { packages = routinePackages.Select(p => p.EditorId), places = placeAliases.Select(a => a.Name), left = behaviourNotes },
             leftOutOfOutfit = noModel.Count > 0 ? new { items = noModel, why = "No model for this character's race and sex: worn, but nothing shows." } : null,
             placedAt = new
             {
@@ -232,7 +349,8 @@ public partial class CharacterTools
             .Select(f => (object)new { part = f["editorId"]?.ToString(), plugin = f["plugin"]?.ToString() }).ToList();
     }
 
-    private static string Readme(string modName, JsonNode data, BuiltPlugin built, JsonObject requirements, List<object> embedded, int wornItems, bool isFollower, string? familyRole)
+    private static string Readme(string modName, JsonNode data, BuiltPlugin built, JsonObject requirements, List<object> embedded, int wornItems, bool isFollower, string? familyRole,
+        List<JsonObject>? lines, int routinePackages)
     {
         var t = new StringBuilder();
         t.AppendLine(modName).AppendLine(new string('=', modName.Length)).AppendLine();
@@ -261,6 +379,13 @@ public partial class CharacterTools
             foreach (var p in embedded.Select(e => JsonSerializer.SerializeToNode(e)).OfType<JsonObject>().Select(e => e["plugin"]?.ToString()).Distinct()) t.AppendLine("- " + p);
             t.AppendLine();
         }
+        if (lines is { Count: > 0 })
+        {
+            t.AppendLine($"Dialogue: {lines.Count(l => l["kind"]?.ToString() == "greeting")} greetings, {lines.Count(l => l["kind"]?.ToString() == "topic")} topics and " +
+                         $"{lines.Count(l => l["kind"]?.ToString() == "idle")} idle lines of their own (Sound\\Voice\\{modName}.esp, Seq\\{modName}.seq).");
+            t.AppendLine();
+        }
+        if (routinePackages > 0) t.AppendLine($"A daily routine of {routinePackages} AI packages (it pauses while they follow the player).").AppendLine();
         t.AppendLine("Install with a mod manager. The character appears at their place the next time a save is loaded with the plugin on.");
         return t.ToString();
     }
