@@ -207,35 +207,30 @@ public class QuestTools : ToolBase
         "journal shows (completed quests, and running ones with an objective on display); includeHidden: true lists every quest that " +
         "wrote a log entry (setup quests, radiant boards, quests not started properly), each marked inJournal true or false, which helps " +
         "when a quest seems missing from the journal. Roles whose alias is empty " +
-        "show as [RoleName]. Also lists installed journal mods: most " +
-        "re-skin the same journal, so these entries are what they show; one with its own notes can be scripted with " +
-        "CallPapyrusFunction (GetScriptFunctions shows its API). Without one, AddNote keeps notes outside the game. Read-only.")]
+        "show as [RoleName]. Also lists installed journal mods (FEAT-285) and whether each can take notes: most re-skin the same " +
+        "journal (Journal Redesigned), so these entries are what they show; Dynamic Book Framework's books can, and AddNote then " +
+        "writes into one of them as well as SkyLink's own notes file. Read-only.")]
     public async Task<object> GetJournal(string? quest = null, int maxQuests = 60, bool includeHidden = false)
     {
         var data = await _pipe.SendRequestAsync("get_journal", new JsonObject { ["quest"] = quest ?? "", ["maxQuests"] = maxQuests, ["includeHidden"] = includeHidden });
-        if (data is JsonObject obj && obj["error"] == null) obj["journalMods"] = await FindJournalMods();
-        return DeserializeResponse(data);
-    }
-
-    // Journal, diary and notebook mods by plugin or SKSE DLL name: use theirs when present, ours otherwise.
-    async Task<JsonArray> FindJournalMods()
-    {
-        var found = new JsonArray();
-        static bool Journalish(string n) => n.Contains("journal", StringComparison.OrdinalIgnoreCase) || n.Contains("diary", StringComparison.OrdinalIgnoreCase) || n.Contains("notebook", StringComparison.OrdinalIgnoreCase);
-        try
+        if (data is JsonObject obj && obj["error"] == null)
         {
-            var lo = await _pipe.SendRequestAsync("get_load_order");
-            foreach (var m in lo?["mods"]?.AsArray() ?? new JsonArray())
-                if (m?["name"]?.ToString() is string n && Journalish(n)) found.Add(new JsonObject { ["plugin"] = n });
-            var skse = await _pipe.SendRequestAsync("get_loaded_skse_plugins");
-            foreach (var p in (skse?["plugins"] as JsonArray) ?? new JsonArray())
+            try
             {
-                var n = p?["name"]?.ToString() ?? p?["file"]?.ToString() ?? p?.ToString() ?? "";
-                if (Journalish(n)) found.Add(new JsonObject { ["sksePlugin"] = n });
+                var mods = await JournalMods.Find(_pipe);
+                obj["journalMods"] = System.Text.Json.JsonSerializer.SerializeToNode(mods.Select(m => new
+                {
+                    name = m.Name, file = m.File, canTakeNotes = m.CanTakeNotes, books = m.Books.Count > 0 ? m.Books : null, note = m.Note,
+                }));
+                var writer = mods.FirstOrDefault(m => m.CanTakeNotes);
+                obj["notesGoTo"] = writer != null
+                    ? $"AddNote writes into {writer.Name}'s book '{JournalMods.PickBook(writer.Books, null)}' in game, and into SkyLink's notes file."
+                    : "AddNote keeps notes in SkyLink's notes file only (outside the game): " +
+                      (mods.Count == 0 ? "no journal mod is installed." : "none of the journal mods here can take notes.");
             }
+            catch (ModelContextProtocol.McpException ex) { obj["journalMods"] = $"Couldn't list journal mods: {ex.Message}"; }
         }
-        catch (Exception) { /* detection is a hint only */ }
-        return found;
+        return DeserializeResponse(data);
     }
 
     [McpServerTool]

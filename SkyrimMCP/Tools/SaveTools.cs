@@ -139,11 +139,16 @@ public class SaveTools : ToolBase
     /// can refuse saves (survival and save-limiting mods; seen twice on 2026-11-19), so a missing file is reported as not saved.
     /// Returns null when it started, or the reason it didn't.
     /// </summary>
-    internal static async Task<string?> RequestSave(IPipeClient pipe, string name) => (await RequestSaveEx(pipe, name)).error;
+    internal static async Task<string?> RequestSave(IPipeClient pipe, string name, bool ignoreSaveRules = false) =>
+        (await RequestSaveEx(pipe, name, ignoreSaveRules)).error;
 
-    /// <summary>As RequestSave, also saying whether a drawn weapon or spell was sheathed first.</summary>
-    internal static async Task<(string? error, bool sheathed)> RequestSaveEx(IPipeClient pipe, string name)
+    /// <summary>
+    /// As RequestSave, also saying whether a drawn weapon or spell was sheathed first. FEAT-289: refused, with the mod and its rule,
+    /// while a save-limiting mod (or the game) has saving switched off, unless the player asked to save anyway (ignoreSaveRules).
+    /// </summary>
+    internal static async Task<(string? error, bool sheathed)> RequestSaveEx(IPipeClient pipe, string name, bool ignoreSaveRules = false)
     {
+        if (!ignoreSaveRules && await SaveRules.Check(pipe, full: false) is { Blocked: true } rules) return (rules.Refusal, false);
         // BUG-122: named the game's way so the Load menu lists it under the character; plain label when there's no ID.
         var fileName = await GameStyleFileName(pipe, name) ?? name;
         var file = Path.Combine(SaveFolder(), fileName + ".ess");
@@ -192,8 +197,8 @@ public class SaveTools : ToolBase
         }
         catch (Exception) { }
         var observed = seen.Count > 0 ? " Right now: " + string.Join("; ", seen) + "." : "";
-        return ($"the game didn't save '{name}' (no file after two requests, 12 seconds{(sheathed ? "; a drawn weapon was sheathed first" : "")}).{observed} Otherwise most likely a mod blocked it: survival or " +
-               "save-limiting mods (Survival Mode, SaveReminder and the like) refuse saves under their own rules, console saves included; " +
+        return ($"the game didn't save '{name}' (no file after two requests, 12 seconds{(sheathed ? "; a drawn weapon was sheathed first" : "")}).{observed} Otherwise most likely a mod blocked it: some " +
+               "save-limiting mods refuse saves under their own rules, console saves included (GetSaveRules lists the save-related mods and their settings); " +
                "the game also won't save in combat, during a load or while another save is being written. In some load orders a drawn " +
                "weapon or readied spell blocks it too: SkyLink sheathes before saving, so check it stayed sheathed. Nothing else was done.", sheathed);
     }
@@ -256,6 +261,32 @@ public class SaveTools : ToolBase
                          flood = s.SuspendedStacks1 + s.SuspendedStacks2 >= 1000 ? true : (bool?)null };
         }
         catch (Exception ex) { return new { error = ex.Message }; }
+    }
+
+    [McpServerTool]
+    [Description("Why can't I save? (FEAT-289) Reads the save rules in force: whether the game has saving switched off right now " +
+        "(Game.SetInChargen, which save-limiting mods use: Save Restrictions, bed- and inn-only saving mods; the opening does too), " +
+        "the rules of known save-limiting mods in plain words (Save Restrictions' saveRestrictions.toml), other mods with save in " +
+        "their name and their save settings (MCM Helper). SaveGame, CheckSave, CleanAndReload and RestartGame check the same switch " +
+        "before saving and refuse while it is off, naming the rule; they save anyway only with ignoreSaveRules: true, which needs " +
+        "the player to ask for it. Read-only.")]
+    public async Task<object> GetSaveRules()
+    {
+        var r = await SaveRules.Check(_pipe, full: true);
+        if (!r.Asked) return new { error = "The game didn't answer (not running, or a loading screen), so the save rules couldn't be read." };
+        return new
+        {
+            savingAllowedNow = !r.Blocked,
+            summary = r.Blocked ? r.Refusal
+                : r.Rules.Count > 0 ? "Saving is allowed here right now. The rules in force: " + string.Join("; ", r.Rules.Select(x => $"{x.Mod}: {x.Text}")) + "."
+                : "Saving is allowed here right now; no save-limiting rule is switched on.",
+            waitingDisabledByScript = r.WaitingDisabled == true ? true : (bool?)null,
+            rules = r.Rules.Count > 0 ? r.Rules : null,
+            saveRelatedMods = r.SaveMods.Count > 0 ? r.SaveMods : null,
+            modSettings = r.Settings.Count > 0 ? r.Settings : null,
+            note = "Only the game's own switch is enforced: mods that block saving some other way (a hook on the save itself) aren't seen " +
+                   "until a save fails, and SaveGame then reports it. The game itself also refuses saves in combat and during loads.",
+        };
     }
 
     [McpServerTool]
@@ -369,8 +400,9 @@ public class SaveTools : ToolBase
         "it scans that save (ListSaves shows them). Reports: script stacks stored in the save (running threads and queued calls " +
         "by function and mod: a big queue is the usual FPS killer), script leftovers from removed or changed mods (undefined " +
         "scripts and instances), unattached instances, plugins the save uses that aren't loaded now, and sizes. Read-only: " +
-        "nothing is cleaned. Use it after StackReport when the player reports slowdowns or FPS drops.")]
-    public async Task<object> CheckSave(string? saveName = null)
+        "nothing is cleaned. Use it after StackReport when the player reports slowdowns or FPS drops. With no saveName, a " +
+        "save-limiting mod's rules apply to the check save (see SaveGame's ignoreSaveRules).")]
+    public async Task<object> CheckSave(string? saveName = null, bool ignoreSaveRules = false)
     {
         string? path;
         string? made = null;
@@ -378,7 +410,7 @@ public class SaveTools : ToolBase
         {
             if (await SafetyBlock("save") is string blocked) return new { error = blocked };
             made = $"SkyLink_Check_{DateTime.Now:yyyyMMdd-HHmmss}";
-            if (await RequestSave(_pipe, made) is string notStarted) return new { error = $"Couldn't save for the check: {notStarted}" };
+            if (await RequestSave(_pipe, made, ignoreSaveRules) is string notStarted) return new { error = $"Couldn't save for the check: {notStarted}" };
             // Under the bridge's 80-second limit: a long save is reported, not waited out.
             path = await WaitForCompleteSave(SavedFile(made), TimeSpan.FromSeconds(50));
             if (path == null)
@@ -508,6 +540,10 @@ public class SaveTools : ToolBase
     {
         public HashSet<string> Mods { get; } = new(StringComparer.OrdinalIgnoreCase);
         public List<string> Handlers { get; } = [];
+        // FEAT-292: the same clean as plain choices, for ReSaver++'s command line (Args are SaveClean's, for ReSaver).
+        public bool Undefined => Args.Contains("--undefined");
+        public bool Unattached => Args.Contains("--unattached");
+        public List<ResaverPlusPlus.StackRequest> Stacks { get; } = [];
     }
 
     static CleanPlan Plan(SaveScan scan, string levels, string? stacks)
@@ -517,6 +553,7 @@ public class SaveTools : ToolBase
         var warnings = new List<string>();
         var mods = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var handlers = new List<string>();
+        var stackRequests = new List<ResaverPlusPlus.StackRequest>();
         var lv = levels.ToLowerInvariant();
         if (scan.UndefinedScripts.Count > 0 || scan.UndefinedThreads > 0)
         {
@@ -568,11 +605,13 @@ public class SaveTools : ToolBase
                 warnings.Add($"{name} looks like a quest script: cleaning it can leave that quest stuck at a stage.");
             args.Add("--stack");
             args.Add(name);
+            stackRequests.Add(new ResaverPlusPlus.StackRequest(name, queued?.Count ?? 0, running?.Count ?? 0));
         }
         if (args.Count == 0) return new CleanPlan(args, items, warnings, "Nothing to clean at these levels (name pile-ups to clean with stacks, from CheckSave).");
         var plan = new CleanPlan(args, items, warnings, null);
         plan.Mods.UnionWith(mods);
         plan.Handlers.AddRange(handlers);
+        plan.Stacks.AddRange(stackRequests);
         return plan;
     }
 
@@ -606,18 +645,74 @@ public class SaveTools : ToolBase
         "AniyaFollower_FollowerOnHit.OnMagicEffectApply), or a mod's plugin name (Mod.esp) for all of its handlers: their " +
         "queued calls and running threads are deleted. dryRun (default " +
         "true) only lists what would go and what could break. Editing a save is risky: tell the player what could break and get " +
-        "their agreement first. Needs ReSaver (FallrimTools) installed; set its folder with SetSkyLinkSetting('resaverPath') if " +
-        "it isn't found. CleanAndReload does save, clean and load in one go.")]
-    public async Task<object> CleanSave(string saveName, string levels = "safe", string? stacks = null, bool dryRun = true)
+        "their agreement first. Needs ReSaver (FallrimTools, Java) or ReSaver++ (ReSaver Plus Plus, no Java; Nexus 196293) installed; " +
+        "set their folders with SetSkyLinkSetting('resaverPath' / 'resaverppPath') if they aren't found. cleaner: 'auto' (default: " +
+        "ReSaver++ for safe/caution, ReSaver for stacks when both are installed), 'resaver' or 'resaver++'; the reply names the one " +
+        "that ran. ReSaver++'s command line clears a handler only when it has over 100 queued calls, and leaves running threads; " +
+        "wholeScript: true clears whole scripts instead (every event of the handler's script). " +
+        "CleanAndReload does save, clean and load in one go.")]
+    public async Task<object> CleanSave(string saveName, string levels = "safe", string? stacks = null, bool dryRun = true,
+        string cleaner = "auto", bool wholeScript = false)
     {
         var path = ResolveSave(saveName);
         if (path == null) return new { error = $"No save matching '{saveName}' in {SaveFolder()}. ListSaves shows them." };
-        return await CleanFile(path, levels, stacks, dryRun, new CleanInfo());
+        return await CleanFile(path, levels, stacks, dryRun, new CleanInfo(), cleaner, wholeScript);
     }
 
     sealed class CleanInfo { public List<string> Handlers = []; public List<string> StillActive = []; }
 
-    async Task<object> CleanFile(string path, string levels, string? stacks, bool dryRun, CleanInfo info)
+    // FEAT-292: which cleaner runs this plan. ReSaver (Java, SaveClean.class) does every clean SkyLink plans, handler by handler;
+    // ReSaver++'s command line does the safe and caution levels the same way, but clears a single handler only as a flood (over
+    // 100 queued calls, running threads stay) or a whole script. auto: ReSaver++ when no handler is named (no Java needed),
+    // ReSaver when handlers are named and it is installed.
+    sealed record CleanerChoice(string Kind, string? Resaver, ResaverPlusPlus.Found? Plus, ResaverPlusPlus.CliPlan? Cli, string? Error, string Why)
+    {
+        public string Label => Kind == "resaver++" ? Plus!.Label : $"ReSaver (FallrimTools, Java) ({Resaver})";
+    }
+
+    static CleanerChoice ChooseCleaner(CleanPlan plan, string cleaner, bool wholeScript)
+    {
+        var want = cleaner.Trim().ToLowerInvariant().Replace(" ", "") switch
+        {
+            "" or "auto" => "auto",
+            "resaver" or "java" or "fallrimtools" => "resaver",
+            "resaver++" or "resaverpp" or "resaverplusplus" or "resaver-plus-plus" => "resaver++",
+            _ => null,
+        };
+        if (want == null) return new CleanerChoice("", null, null, null, $"cleaner must be auto, resaver or resaver++ (not '{cleaner}').", "");
+        var resaver = want == "resaver++" ? null : ResaverFolder();
+        var plus = want == "resaver" ? null : ResaverPlusPlus.Find();
+        const string GetResaver = "ReSaver (FallrimTools): Nexus Skyrim SE mod 5031, set its folder with SetSkyLinkSetting('resaverPath', '<folder with ReSaver.exe>')";
+        const string GetPlus = "ReSaver++ (ReSaver Plus Plus): Nexus Skyrim SE mod 196293, set its folder with SetSkyLinkSetting('resaverppPath', '<folder with resaverpp-cli.exe>')";
+        if (wholeScript && want == "resaver")
+            return new CleanerChoice("", null, null, null, "wholeScript is a ReSaver++ option: ReSaver's cleaner works handler by handler. Leave cleaner on auto or resaver++.", "");
+        var cli = plus == null ? null : ResaverPlusPlus.Map(plan.Undefined, plan.Unattached, plan.Stacks, wholeScript);
+        CleanerChoice UsePlus(string why) => cli!.CannotDo.Count > 0
+            ? new CleanerChoice("resaver++", null, plus, cli,
+                "ReSaver++ can't do part of this clean, so nothing was cleaned: " + string.Join(" ", cli.CannotDo) +
+                (resaver == null ? $" ReSaver (Java) removes a single handler's queued calls and running threads: {GetResaver}." : " ReSaver (Java) is installed: cleaner 'resaver' removes it handler by handler.") +
+                " Or drop that handler from stacks.", why)
+            : new CleanerChoice("resaver++", null, plus, cli, null, why);
+        CleanerChoice UseResaver(string why) => new("resaver", resaver, null, null, null, why);
+        switch (want)
+        {
+            case "resaver":
+                return resaver != null ? UseResaver("asked for ReSaver") : new CleanerChoice("", null, null, null, $"ReSaver (FallrimTools) isn't installed where SkyLink looks. {GetResaver}.", "");
+            case "resaver++":
+                return plus != null ? UsePlus("asked for ReSaver++") : new CleanerChoice("", null, null, null, $"ReSaver++ isn't installed where SkyLink looks. {GetPlus}.", "");
+        }
+        if (resaver == null && plus == null)
+            return new CleanerChoice("", null, null, null, $"No save cleaner is installed where SkyLink looks. Install either: {GetPlus} (no Java needed); or {GetResaver}.", "");
+        if (wholeScript)
+            return plus != null ? UsePlus("wholeScript is a ReSaver++ option")
+                : new CleanerChoice("", null, null, null, $"wholeScript needs ReSaver++, which isn't installed. {GetPlus}.", "");
+        if (plan.Stacks.Count == 0)
+            return plus != null ? UsePlus("no handlers named: ReSaver++ does these cleans the same way, without Java") : UseResaver("ReSaver++ isn't installed");
+        return resaver != null ? UseResaver("handlers named: ReSaver removes each handler's queued calls and running threads")
+            : UsePlus("ReSaver (Java) isn't installed");
+    }
+
+    async Task<object> CleanFile(string path, string levels, string? stacks, bool dryRun, CleanInfo info, string cleaner = "auto", bool wholeScript = false)
     {
         SaveScan scan;
         try { scan = await Task.Run(() => EssScanner.Scan(path)); }
@@ -643,20 +738,24 @@ public class SaveTools : ToolBase
                 plan.Warnings.Insert(0, $"{string.Join(", ", info.StillActive)} is still loaded: if it keeps causing the pile-up, the stacks come back within a minute or two of loading the cleaned save. " +
                                         "Stop the cause too: update or reconfigure the mod, stop the quest that drives it (StopQuest), or disable the mod before playing on.");
         }
+        var choice = await Task.Run(() => ChooseCleaner(plan, cleaner, wholeScript));
         if (dryRun)
             return new { stillActive = info.StillActive.Count > 0 ? $"{string.Join(", ", info.StillActive)} is still loaded: cleaning alone buys a minute or two. Stop the cause as well (see warnings)." : null,
                          dryRun = true, save = Path.GetFileNameWithoutExtension(path), wouldClean = plan.Items, warnings = plan.Warnings,
-                         note = "Nothing changed. Run again with dryRun=false after the player agrees; the cleaned copy is a new save and the original stays." };
+                         cleaner = choice.Kind == "" ? null : choice.Label, cleanerWhy = choice.Kind == "" ? null : choice.Why,
+                         cleanerNotes = choice.Cli?.Notes.Count > 0 ? choice.Cli.Notes : null, cleanerVersion = choice.Plus?.VersionNote,
+                         cleanerProblem = choice.Error,
+                         note = choice.Error != null ? "Nothing changed, and as planned this can't run: see cleanerProblem."
+                             : "Nothing changed. Run again with dryRun=false after the player agrees; the cleaned copy is a new save and the original stays." };
+        if (choice.Error != null) return new { error = choice.Error, save = Path.GetFileNameWithoutExtension(path) };
 
-        var resaver = ResaverFolder();
-        if (resaver == null)
-            return new { error = "ReSaver (FallrimTools) isn't installed where SkyLink looks. Install it from Nexus (Skyrim SE mod 5031) and set its folder with SetSkyLinkSetting('resaverPath', '<folder with ReSaver.exe>')." };
         var output = UniqueOutput(path);
-        var (ok, lines) = await RunCleaner(resaver, path, output, plan.Args);
+        if (choice.Kind == "resaver++") return await CleanWithPlus(path, output, plan, choice, info);
+        var (ok, lines) = await RunCleaner(choice.Resaver!, path, output, plan.Args);
         if (!ok)
         {
             try { if (File.Exists(output)) File.Delete(output); } catch (IOException) { }
-            return new { error = "The cleaner failed; nothing was written over anything: " + string.Join(" | ", lines.TakeLast(4)) };
+            return new { error = "ReSaver's cleaner failed; nothing was written over anything: " + string.Join(" | ", lines.TakeLast(4)), cleaner = choice.Label };
         }
         SaveScan? after = null;
         try { after = await Task.Run(() => EssScanner.Scan(output)); } catch (Exception) { }
@@ -671,6 +770,8 @@ public class SaveTools : ToolBase
         {
             cleaned = Path.GetFileNameWithoutExtension(output),
             original = Path.GetFileNameWithoutExtension(path),
+            cleaner = choice.Label,
+            cleanerWhy = choice.Why,
             removed = plan.Items,
             totals,
             stillActive = info.StillActive.Count > 0 ? info.StillActive : null,
@@ -681,13 +782,74 @@ public class SaveTools : ToolBase
         };
     }
 
+    // FEAT-292: the same clean through ReSaver++'s command line: <save> <options> -o <new save>. It writes the co-save beside the new
+    // save and re-reads what it wrote; a run that doesn't end with "written ... and verified" counts as failed and its output goes.
+    async Task<object> CleanWithPlus(string path, string output, CleanPlan plan, CleanerChoice choice, CleanInfo info)
+    {
+        var args = new List<string> { path };
+        args.AddRange(choice.Cli!.Args);
+        args.AddRange(["-o", output]);
+        ResaverPlusPlus.RunResult run;
+        try { run = await ResaverPlusPlus.Run(choice.Plus!.Exe, args, TimeSpan.FromMinutes(5)); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        {
+            return new { error = $"ReSaver++ didn't start ({ex.Message}); nothing was cleaned.", cleaner = choice.Label };
+        }
+        var report = ResaverPlusPlus.Parse(run.StdOut);
+        var errLines = run.StdErr.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+        if (run.TimedOut || run.ExitCode != 0 || !report.Written || !File.Exists(output))
+        {
+            foreach (var f in new[] { output, Path.ChangeExtension(output, ".skse") })
+                try { if (File.Exists(f)) File.Delete(f); } catch (IOException) { }
+            var why = run.TimedOut ? "it took longer than 5 minutes and was stopped"
+                : errLines.Any(l => l.StartsWith("unknown option", StringComparison.OrdinalIgnoreCase))
+                    ? $"it didn't know an option ({errLines.First(l => l.StartsWith("unknown option", StringComparison.OrdinalIgnoreCase))}): this ReSaver++ ({choice.Plus!.Version ?? "version unknown"}) differs from version {ResaverPlusPlus.VerifiedVersion}, the one SkyLink was checked against"
+                : $"exit code {run.ExitCode}: " + string.Join(" | ", errLines.Concat(report.Lines).TakeLast(4));
+            return new { error = $"ReSaver++ failed, so nothing was written over anything ({why}).", cleaner = choice.Label, cleanerVersion = choice.Plus!.VersionNote };
+        }
+        SaveScan? after = null;
+        try { after = await Task.Run(() => EssScanner.Scan(output)); } catch (Exception) { }
+        int C(string k) => report.Counts.GetValueOrDefault(k);
+        var totals = new List<string>();
+        if (plan.Undefined) totals.Add($"{C("undefinedElementsRemoved")} undefined script elements removed, {C("undefinedThreadsTerminated")} threads running them terminated");
+        if (plan.Unattached) totals.Add($"{C("unattachedRemoved")} unattached instances removed");
+        if (plan.Stacks.Count > 0)
+            totals.Add($"{C("queuedRemoved")} queued calls and {C("threadsRemoved")} threads removed" +
+                       (C("leftRunning") > 0 ? $"; {C("leftRunning")} calls already running left alone" : "") +
+                       (C("leftOther") > 0 ? $", {C("leftOther")} left for another reason (ReSaver++ keeps calls something else still points at)" : ""));
+        var warnings = new List<string>(plan.Warnings);
+        if (report.NoFlood.Count > 0)
+            warnings.Add("ReSaver++ found no flood for part of stacks (" + string.Join("; ", report.NoFlood) + "): those handlers are unchanged in the cleaned save.");
+        warnings.AddRange(errLines.Where(l => l.StartsWith("warning", StringComparison.OrdinalIgnoreCase) || l.StartsWith("  - ")));
+        return new
+        {
+            cleaned = Path.GetFileNameWithoutExtension(output),
+            original = Path.GetFileNameWithoutExtension(path),
+            cleaner = choice.Label,
+            cleanerWhy = choice.Why,
+            cleanerVersion = choice.Plus!.VersionNote,
+            cleanerNotes = choice.Cli.Notes.Count > 0 ? choice.Cli.Notes : null,
+            removed = plan.Items,
+            totals = totals.Count > 0 ? string.Join("; ", totals) + "." : null,
+            floodsCleared = report.Floods.Count > 0 ? report.Floods : null,
+            stillActive = info.StillActive.Count > 0 ? info.StillActive : null,
+            cleanerReport = report.Lines.TakeLast(20).ToList(),
+            after = after == null ? null : new { threads = after.ActiveScripts, queuedCalls = after.SuspendedStacks1 + after.SuspendedStacks2, undefinedScripts = after.UndefinedScripts.Count, scriptSectionRead = after.PapyrusParsed },
+            warnings,
+            note = $"The original save '{Path.GetFileNameWithoutExtension(path)}' is unchanged: it's the way back. Play a while on the cleaned save and make a new save before deleting anything.",
+        };
+    }
+
     [McpServerTool]
     [Description("The whole cleanup in one go, for a game slowed down by script pile-ups or mod leftovers: saves the current game, " +
         "cleans a copy of that save (same levels and stacks as CleanSave), and loads the cleaned copy. With confirm=false (default) " +
         "it only saves, checks and shows what would be cleaned and what could break. Editing a save is risky: explain the risks " +
         "and get the player's agreement before confirm=true. The fresh save is kept as the way back. Refused in menus, combat, " +
-        "scenes and other states where a load isn't safe. Run StackReport after it to see whether the pile-up is gone or returns.")]
-    public async Task<object> CleanAndReload(string? stacks = null, string levels = "safe", bool confirm = false, string? previewSave = null)
+        "scenes and other states where a load isn't safe. Run StackReport after it to see whether the pile-up is gone or returns. " +
+        "cleaner and wholeScript as for CleanSave (ReSaver or ReSaver++; the reply names the one that ran). A save-limiting mod's " +
+        "rules apply to the way-back save (see SaveGame's ignoreSaveRules).")]
+    public async Task<object> CleanAndReload(string? stacks = null, string levels = "safe", bool confirm = false, string? previewSave = null,
+        string cleaner = "auto", bool wholeScript = false, bool ignoreSaveRules = false)
     {
         if (await SafetyBlock("move") is string blocked) return new { error = blocked };
         string made;
@@ -701,13 +863,13 @@ public class SaveTools : ToolBase
         else
         {
             made = $"SkyLink_BeforeClean_{DateTime.Now:yyyyMMdd-HHmmss}";
-            if (await RequestSave(_pipe, made) is string notStarted) return new { error = $"Couldn't make the way-back save: {notStarted} Nothing was cleaned." };
+            if (await RequestSave(_pipe, made, ignoreSaveRules) is string notStarted) return new { error = $"Couldn't make the way-back save: {notStarted} Nothing was cleaned." };
             path = await WaitForCompleteSave(SavedFile(made), TimeSpan.FromSeconds(50));
             if (path == null) return new { error = $"Saving as {made}: the file wasn't complete after 55 seconds; nothing was cleaned. Run CleanAndReload again with previewSave=\"{made}\" once it exists." };
         }
 
         var info = new CleanInfo();
-        var result = await CleanFile(path, levels, stacks, dryRun: !confirm, info);
+        var result = await CleanFile(path, levels, stacks, dryRun: !confirm, info, cleaner, wholeScript);
         if (!confirm) return new { step = "preview", savedAs = made, plan = result, next = $"If the player agrees, call CleanAndReload again with confirm=true and previewSave=\"{made}\" (within 10 minutes it cleans that save instead of saving again; later it saves afresh)." };
         var cleanedName = System.Text.Json.JsonSerializer.SerializeToNode(result)?["cleaned"]?.ToString();
         if (cleanedName == null) return new { step = "clean failed", savedAs = made, result };

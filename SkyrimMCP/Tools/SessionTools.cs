@@ -20,8 +20,10 @@ public class SessionTools : ToolBase
         "close, and start it again through SKSE (or MO2 when it is in use and running). Returns once the game is launched: then " +
         "call WaitForSkyrim (allow several minutes for a large load order) and LoadSave with the save it names. For changes that " +
         "need a fresh game: a new or patched mod, a new SkyLink plugin DLL. The player must agree first (unsaved progress since " +
-        "the save is lost; confirm=true runs it). confirm=false (default) says what would happen and how it would launch.")]
-    public async Task<object> RestartGame(bool confirm = false, bool saveFirst = true)
+        "the save is lost; confirm=true runs it). confirm=false (default) says what would happen and how it would launch. " +
+        "A save-limiting mod's rules apply to that save (FEAT-289): refused while saving is switched off, unless ignoreSaveRules " +
+        "(the player asked to save anyway) or saveFirst=false (restart without saving).")]
+    public async Task<object> RestartGame(bool confirm = false, bool saveFirst = true, bool ignoreSaveRules = false)
     {
         var running = Process.GetProcessesByName("SkyrimSE").Length > 0;
         // Relaunch the game that is running, wherever it is (Steam or GOG): pin its folder before anything else decides.
@@ -58,7 +60,7 @@ public class SessionTools : ToolBase
             {
                 if (await SafetyBlock("move") is string blocked) return new { error = "Not now: " + blocked + " Nothing was saved or closed." };
                 savedAs = $"SkyLink_restart_{DateTime.Now:yyyyMMdd-HHmmss}";
-                var (error, _) = await SaveTools.RequestSaveEx(_pipe, savedAs);
+                var (error, _) = await SaveTools.RequestSaveEx(_pipe, savedAs, ignoreSaveRules);
                 if (error != null) return new { error = "Didn't restart: " + error };
             }
             await _pipe.SendRequestAsync("quit_game");

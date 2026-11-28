@@ -88,6 +88,7 @@ class Program
                 options.ServerInstructions = Tools.GuidebookTools.ServerInstructions;
             })
             .AddCallToolFilter(ToolParameterCheck.Filter)   // BUG-023
+            .AddCallToolFilter(Notifications.Filter)        // FEAT-291
             .WithStdioServerTransport()
             .WithToolsFromAssembly();
 

@@ -114,7 +114,8 @@ public class PapyrusTools : ToolBase
         "plugins that own the objects it runs on. Each pile-up is classed: burst (one peak of 20+ that drains, e.g. after a load), " +
         "periodic (rises to 20+ again and again: usually a mod sweeping nearby NPCs) or runaway (stays high or keeps growing: " +
         "a loop that never finishes). It also remembers the last calls (30 minutes) and flags handlers creeping up call after call " +
-        "(a leak) or spiking again and again: call it a few times over several minutes to catch those. Samples during a loading screen are skipped, not fatal. Overstress and waiting function " +
+        "(a leak) or spiking again and again: call it a few times over several minutes to catch those; a handler flagged earlier that " +
+        "has gone quiet is reported once as cleared. Samples during a loading screen are skipped, not fatal. Overstress and waiting function " +
         "messages are shown beside them. Plugins read 'defined in X, last changed by Y' " +
         "when another mod overrides the object (the overriding mod is often the cause). Read-only: nothing in the game changes. " +
         "For a runaway, StopRunaway stops the loop for this session; CleanAndReload clears stacks stored in the save; the " +
@@ -257,6 +258,7 @@ public class PapyrusTools : ToolBase
                     ["plugin"] = rows.FirstOrDefault(x => x.entry == r.Key)?.plugin,
                 };
         var crossCall = new List<object>();
+        var crossNames = new HashSet<string>();
         var drainingEntries = new HashSet<string>();
         var crossSummary = new List<string>();
         foreach (var name in perEntry.Keys)
@@ -316,8 +318,34 @@ public class PapyrusTools : ToolBase
             var plugin = rows.FirstOrDefault(r => r.entry == name)?.plugin
                 ?? recent.Select(h => h["entries"]?[name]?["plugin"]?.ToString()).LastOrDefault(p => !string.IsNullOrEmpty(p));
             crossCall.Add(new { entry = name, plugin, pattern, lastCounts = lasts, peaks = series.Select(x => x.peak).ToList() });
+            crossNames.Add(name);
             crossSummary.Add($"{name}{(plugin == null ? "" : plugin.StartsWith("(") ? " " + plugin : $" ({plugin})")} is {pattern}: " +
                              (creeping ? string.Join(" -> ", lasts) : "peaks " + string.Join(", ", series.Select(x => x.peak))) + ".");
+        }
+        // FEAT-291: a handler flagged in an earlier call (same game state, last 30 minutes) that has gone quiet since: said once,
+        // so the player hears the pile-up is over instead of it just dropping out of the list.
+        var flaggedNow = rows.Where(r => r.flagged).Select(r => r.entry).Concat(crossNames).ToHashSet();
+        thisRun["flagged"] = new JsonArray(flaggedNow.Select(n => (JsonNode?)n).ToArray());
+        var cleared = new List<object>();
+        var clearedLines = new List<string>();
+        if (paused == null)
+        {
+            static bool Lists(JsonObject h, string key, string name) => (h[key] as JsonArray)?.Any(x => x?.ToString() == name) == true;
+            var earlierFlagged = recent.SelectMany(h => (h["flagged"] as JsonArray ?? []).Select(x => x?.ToString() ?? "")).Where(n => n.Length > 0).Distinct();
+            var clearedNames = new JsonArray();
+            foreach (var name in earlierFlagged)
+            {
+                if (flaggedNow.Contains(name)) continue;
+                var left = perEntry.TryGetValue(name, out var counts) ? counts.Last() : 0;
+                if (left >= 5) continue;
+                var lastFlag = recent.FindLastIndex(h => Lists(h, "flagged", name));
+                if (recent.Skip(lastFlag + 1).Any(h => Lists(h, "cleared", name))) continue;
+                var plugin = recent.Select(h => h["entries"]?[name]?["plugin"]?.ToString()).LastOrDefault(x => !string.IsNullOrEmpty(x));
+                cleared.Add(new { entry = name, plugin, left });
+                clearedLines.Add($"{name}{Who(plugin)}: cleared, {left} left.");
+                clearedNames.Add(name);
+            }
+            thisRun["cleared"] = clearedNames;
         }
         // A paused game's counts are frozen: don't let them into the history.
         if (paused == null) recent.Add(thisRun);
@@ -363,6 +391,7 @@ public class PapyrusTools : ToolBase
                 "periodic" => $"{r.entry}{Who(r.plugin)} rises to {r.max} copies repeatedly and drains in between (periodic: a sweep over nearby objects?).",
                 _ => $"{r.entry}{Who(r.plugin)} peaked at {r.max} copies and drained back to {r.last} (a one-time burst).",
             })));
+        if (clearedLines.Count > 0) summary += " Flagged in an earlier call and gone now: " + string.Join(" ", clearedLines);
         if (crossSummary.Count > 0) summary += " Across recent calls: " + string.Join(" ", crossSummary);
         // Round C: the first trend label appeared on the third call with nothing saying one was coming.
         else if (recent.Count < 3) summary += $" Trends across calls (creeping, climbing, falling) need 3 calls in a row; this is call {recent.Count} since the last load.";
@@ -374,6 +403,7 @@ public class PapyrusTools : ToolBase
         {
             summary,
             acrossCalls = crossCall.Count > 0 ? crossCall : null,
+            cleared = cleared.Count > 0 ? cleared : null,
             paused,
             historyBreak,
             intervalNote,

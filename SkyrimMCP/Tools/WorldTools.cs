@@ -103,8 +103,10 @@ public class WorldTools : ToolBase
     }
 
     [McpServerTool]
-    [Description("Teleport the player to a location (e.g. 'whiterun', 'riverwood', 'solitude') or a cell editor ID (SearchForms type " +
-        "'cell' finds them); an unknown cell is refused. location 'back' returns her to where the last Teleport started, facing the " +
+    [Description("Teleport the player to a place: a city, town or hold by name ('whiterun', 'the rift', 'riverwood': the map marker " +
+        "fast travel uses, inside the gate of a walled city), a palace ('dragonsreach'), any map marker by its name as the map " +
+        "shows it, or a cell editor ID (SearchForms type 'cell' finds them, e.g. WhiterunBanneredMare); an unknown name is refused, " +
+        "and one matching several markers lists them. One load per call: never chain teleports. location 'back' returns her to where the last Teleport started, facing the " +
         "same way. Tell the player first: the load takes several seconds (a loading screen, or a frozen frame with the console " +
         "move, when the game may show as not responding), and " +
         "teleporting during combat, scenes or dialogue can crash the game. The reply waits up to 20 seconds for her to arrive, says " +
@@ -189,13 +191,13 @@ public class WorldTools : ToolBase
         return null;
     }
 
-    // Followers by reference ID, with names (only followers in loaded cells are found).
+    // Followers by reference ID, with names (only followers in loaded cells: the ones a move can leave behind).
     private async Task<Dictionary<string, string>> FollowerNames()
     {
         var map = new Dictionary<string, string>();
         try
         {
-            var followers = await _pipe.SendRequestAsync("get_followers");
+            var followers = await _pipe.SendRequestAsync("get_followers", new JsonObject { ["includeUnloaded"] = false });
             foreach (var f in (followers?["followers"] as JsonArray ?? new JsonArray()).OfType<JsonObject>())
                 if (f["refId"]?.ToString() is string id) map[id] = f["name"]?.ToString() ?? id;
         }
@@ -218,9 +220,10 @@ public class WorldTools : ToolBase
             async Task<Dictionary<string, double>> Near()
             {
                 var near = new Dictionary<string, double>();
-                var followers = await _pipe.SendRequestAsync("get_followers");
+                // Loaded area only: a follower far away (or with no distance) counts as left behind.
+                var followers = await _pipe.SendRequestAsync("get_followers", new JsonObject { ["includeUnloaded"] = false });
                 foreach (var f in (followers?["followers"] as JsonArray ?? new JsonArray()).OfType<JsonObject>())
-                    if (f["refId"]?.ToString() is string id) near[id] = f["distance"]?.GetValue<double>() ?? 0;
+                    if (f["refId"]?.ToString() is string id && f["distance"] is JsonValue d) near[id] = d.GetValue<double>();
                 return near;
             }
             var now = await Near();

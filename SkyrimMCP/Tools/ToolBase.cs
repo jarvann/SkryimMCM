@@ -202,11 +202,13 @@ public abstract class ToolBase
     };
 
     /// <summary>
-    /// Send an in-game notification to the player's HUD.
+    /// Send an in-game notification to the player's HUD, unless the notifications setting is off (FEAT-291).
     /// Fire-and-forget — errors are silently ignored.
     /// </summary>
     protected async Task NotifyInGame(string message)
     {
+        if (Notifications.Level() == Notifications.Off) return;
+        if (Notifications.SentThisCall.Value is { } sent) sent.Value = true;
         try
         {
             await _pipe.SendRequestAsync("show_notification", new JsonObject

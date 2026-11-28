@@ -299,7 +299,8 @@ public class InventoryTools : ToolBase
         return new
         {
             items = SkyrimOffsets.Items,
-            locations = SkyrimOffsets.Locations,
+            // Untracked bug A: the place names Teleport knows (their targets are map markers and cells, not for other tools).
+            locations = SkyrimOffsets.Locations.Keys.Select(k => k.Replace('_', ' ')),
             message = "Use these names with add_item, remove_item, and teleport commands, or provide FormIDs directly"
         };
     }

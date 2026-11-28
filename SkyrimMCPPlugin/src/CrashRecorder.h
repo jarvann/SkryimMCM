@@ -58,8 +58,16 @@ namespace SkyrimMCP::CrashRecorder {
 
     // From SKSEPluginLoad, after logging and SKSE::Init. Creates the file (after keeping
     // the previous session's file if that session did not exit cleanly). On any failure
-    // it logs a warning and recording stays off. Never throws.
+    // it logs a warning and recording stays off. Never throws. Stays off, touching no file,
+    // when OtherLiveGame() is set.
     void Init();
+
+    // BUG-098: a second launch while the game runs loads SKSE and this DLL before it exits.
+    // The process id of a live game process (same exe name as this one, not this process)
+    // that owns the current recorder file, or 0. Then this launch must leave the recorder
+    // files and SkyrimMCPPlugin.log alone. Decided on the first call and kept; needs no
+    // logging, so InitializeLogging can ask before it opens the log. Never throws.
+    std::uint32_t OtherLiveGame() noexcept;
 
     // On kDataLoaded: starts the watcher that marks the session as quitting once the game
     // sets its quit flag. Never throws.

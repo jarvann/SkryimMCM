@@ -11,7 +11,8 @@ namespace SkyrimMCP {
         json GetNearbyNPCs(float radius);
         json GetActorInfo(const std::string& formIdHex);
         json GetNPCDetailedInfo(const std::string& refFormIdHex);
-        json GetFollowers();
+        // Untracked bug B: followers wherever they are (includeUnloaded scans every actor in memory); false: the loaded area only.
+        json GetFollowers(bool includeUnloaded = true);
         json GetDetectionLevel(const std::string& refFormIdHex);
         json MoveActorTo(const std::string& actorFormIdHex, const std::string& targetCellOrRefId);
         json SetRelationshipRank(const std::string& actorFormIdHex, int rank);

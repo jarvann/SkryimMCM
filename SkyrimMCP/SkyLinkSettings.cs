@@ -64,11 +64,14 @@ public static class SkyLinkSettings
         ["mo2Path"] = "MO2 instance folder, the one containing 'mods', 'overwrite' and 'profiles'. Config files are then searched in overwrite and every enabled mod, in MO2's priority order.",
         ["mo2Profile"] = "MO2 profile to take the mod order from. Defaults to the only profile, or 'Default'.",
         ["resaverPath"] = "ReSaver (FallrimTools) folder, the one with ReSaver.exe and target\\ReSaver.jar; CleanSave and CleanAndReload use its library.",
+        ["resaverppPath"] = "ReSaver++ (ReSaver Plus Plus) folder, the one with resaverpp-cli.exe (FEAT-292); CleanSave and CleanAndReload run its command line.",
         ["xeditPath"] = "Folder of SSEEdit (xEdit), for CleanPlugins, when it isn't found by itself.",
         ["lootPath"] = "Folder of LOOT, for SortLoadOrder, when it isn't in Program Files.",
         ["extraConfigFolders"] = "More folders to search for SKSE plugin config files, as a list, searched first.",
         ["dismissMessageBoxes"] = "Message boxes to close by themselves when they get in the way, as a list of pieces of their text. Only boxes with a single button, and " +
             "only ones the player has agreed to (AnswerMessageBox always: true adds the one on screen).",
+        ["notifications"] = "SkyLink's own in-game notifications (FEAT-291): off, normal (default: the short messages tools send) or verbose " +
+            "(also one naming each tool that changed something in the game). Messages the AI sends with ShowNotification always show.",
         ["creationKitPath"] = "Folder of the Creation Kit (the one with 'Papyrus Compiler'), when GetCreationKit doesn't find it.",
         ["faceFxWrapperPath"] = "Folder of FaceFXWrapper.exe (github.com/Nukem9/FaceFXWrapper), which makes .lip files for approved voice lines (FEAT-293). " +
             "Also needs FonixData.cdf, from the Creation Kit (Data\\Sound\\Voice\\Processing) or beside FaceFXWrapper.exe.",

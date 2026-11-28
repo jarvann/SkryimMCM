@@ -45,11 +45,15 @@ public class NPCTools : ToolBase
     }
 
     [McpServerTool]
-    [Description("List all current followers/teammates — NPCs flagged as player teammates. " +
-        "Shows name, race, level, class, health, distance, combat state, and essential status.")]
-    public async Task<object> GetFollowers()
+    [Description("List the current followers wherever they are: NPCs flagged as player teammates, in CurrentFollowerFaction (vanilla " +
+        "and most follower frameworks), or in the vanilla follower quest's Follower and Animal slots. Each with name, race, level, " +
+        "class, health, combat state, essential status, why it counts (followerBy), its cell, worldspace and location, loaded " +
+        "(false: in a cell away from the player; MoveActorTo(refId) brings them) and distance (null when not in the player's " +
+        "cell or worldspace). includeUnloaded: false lists only the loaded area (faster).")]
+    public async Task<object> GetFollowers(bool includeUnloaded = true)
     {
-        var data = await _pipe.SendRequestAsync("get_followers");
+        // Untracked bug B: followers in another cell were left out (only the loaded area was searched).
+        var data = await _pipe.SendRequestAsync("get_followers", new JsonObject { ["includeUnloaded"] = includeUnloaded });
         return DeserializeResponse(data);
     }
 

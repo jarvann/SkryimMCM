@@ -341,8 +341,10 @@ public class UtilityTools : ToolBase
         "co-save record and puts it back on load (BUG-091). The file is named the game's way (Save<n>_<character ID>_..._<saveName>_...) " +
         "so the game's Load menu lists it under the character, shown there by location and date; SkyLink's tools (LoadSave, ListSaves, " +
         "CheckSave) take saveName as the label (BUG-122). An existing save is never replaced unless overwrite is true. For a save to keep with no mods involved, save from the game menu. " +
+        "FEAT-289: refused while a save-limiting mod (or the game) has saving switched off here, naming the rule (GetSaveRules " +
+        "explains); ignoreSaveRules: true saves anyway, only when the player asks for that after being told. " +
         "CAUTION: Always save before performing risky operations like quest stage manipulation or teleporting.")]
-    public async Task<object> SaveGame(string? saveName = null, bool overwrite = false)
+    public async Task<object> SaveGame(string? saveName = null, bool overwrite = false, bool ignoreSaveRules = false)
     {
         if (string.IsNullOrWhiteSpace(saveName)) saveName = $"SkyLink_{DateTime.Now:yyyyMMdd-HHmmss}";
         saveName = string.Join("_", saveName.Split(Path.GetInvalidFileNameChars()));
@@ -352,7 +354,7 @@ public class UtilityTools : ToolBase
         if (!overwrite && existing != null)
             return new { success = false, error = $"A save called {saveName} already exists ({Path.GetFileNameWithoutExtension(existing)}). Use another name, or overwrite: true to replace it (with the player's agreement)." };
 
-        var (notStarted, sheathed) = await SaveTools.RequestSaveEx(_pipe, saveName);
+        var (notStarted, sheathed) = await SaveTools.RequestSaveEx(_pipe, saveName, ignoreSaveRules);
         if (notStarted != null) return new { success = false, error = notStarted };
         // BUG-122: each save gets a new game-style file name, so replacing one means removing the one it replaces.
         var written = SaveTools.SavedFile(saveName);
@@ -854,7 +856,7 @@ public class UtilityTools : ToolBase
 
     [McpServerTool]
     [Description("Set one SkyLink setting (see GetSkyLinkSettings for the list): skyrimPath, dataPath, mo2Path, mo2Profile, " +
-        "resaverPath, creationKitPath, faceFxWrapperPath, xeditPath, lootPath, extraConfigFolders (comma-separated folders), or dismissMessageBoxes (adds one piece of " +
+        "resaverPath, resaverppPath, creationKitPath, faceFxWrapperPath, xeditPath, lootPath, notifications (off / normal / verbose), extraConfigFolders (comma-separated folders), or dismissMessageBoxes (adds one piece of " +
         "a message box's text, with the player's agreement). An empty value removes the setting. Folders must exist. " +
         "Use this for MO2 or Wabbajack setups where config files aren't in the game's own Data folder.")]
     public Task<object> SetSkyLinkSetting(string key, string? value = null)
@@ -883,6 +885,14 @@ public class UtilityTools : ToolBase
             if (!list.Any(x => x?.ToString() == piece)) list.Add(piece);
             settings[key] = list.DeepClone();
         }
+        else if (key == "notifications")
+        {
+            // FEAT-291: a level, not a folder.
+            var level = value.Trim().ToLowerInvariant();
+            if (level is not (Notifications.Off or Notifications.Normal or Notifications.Verbose))
+                return Task.FromResult<object>(new { error = "notifications must be off, normal or verbose" });
+            settings[key] = level;
+        }
         else if (key == "mo2Profile")
         {
             settings[key] = value.Trim();
@@ -895,6 +905,9 @@ public class UtilityTools : ToolBase
                 return Task.FromResult<object>(new { error = $"{folder} has no 'mods' folder; pass the MO2 instance folder" });
             if (key == "skyrimPath" && !File.Exists(Path.Combine(folder, "SkyrimSE.exe")) && !File.Exists(Path.Combine(folder, "SkyrimVR.exe")))
                 return Task.FromResult<object>(new { error = $"{folder} has no SkyrimSE.exe; pass the game folder" });
+            // FEAT-292: the folder SkyLink runs ReSaver++'s command line from.
+            if (key == "resaverppPath" && !File.Exists(Path.Combine(folder, Saves.ResaverPlusPlus.ExeName)))
+                return Task.FromResult<object>(new { error = $"{folder} has no {Saves.ResaverPlusPlus.ExeName}; pass ReSaver++'s folder" });
             if (key == "creationKitPath" && !File.Exists(Path.Combine(folder, "Papyrus Compiler", "PapyrusCompiler.exe")))
                 return Task.FromResult<object>(new { error = $"{folder} has no Papyrus Compiler\\PapyrusCompiler.exe; pass the Creation Kit's folder" });
             if (key == "faceFxWrapperPath" && !File.Exists(Path.Combine(folder, "FaceFXWrapper.exe")))
