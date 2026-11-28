@@ -16,7 +16,7 @@ public class HairTools : ToolBase
 
     [McpServerTool]
     [Description("Find hairstyles by shape without trying them on in game (FEAT-236): reads every hair mesh the character menu offers " +
-        "the player (her race and sex) from disk, measures it against her head, and returns a contact sheet of front and side " +
+        "the player (their race and sex) from disk, measures it against their head, and returns a contact sheet of front and side " +
         "silhouettes plus the measures. Filters: length (short: above the ears; bob: to the chin; shoulder; long; very long), " +
         "fringe (true: hair covers the forehead above the brows; false: forehead clear), behind (true: much of the hair is behind " +
         "the head, as buns, ponytails or long backs), nameContains (editor ID, name or mod). sort: length, fringe or name. page " +

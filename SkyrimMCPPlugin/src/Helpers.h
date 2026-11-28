@@ -308,7 +308,7 @@ namespace SkyrimMCP::Helpers {
             }
             for (const auto& [name, friendly] : kWorldMenus) {
                 if (ui->IsMenuOpen(name)) {
-                    out.blockers.push_back(std::string(friendly) + " is open (" + name + "): close it before she is moved");
+                    out.blockers.push_back(std::string(friendly) + " is open (" + name + "): close it before the player is moved");
                     break;
                 }
             }
@@ -343,33 +343,33 @@ namespace SkyrimMCP::Helpers {
             }
         }
         if (ui && ui->IsMenuOpen("Loading Menu")) out.blockers.push_back("the game is loading");
-        if (ui && ui->IsMenuOpen("Dialogue Menu")) out.blockers.push_back("she is in a conversation: finish it");
+        if (ui && ui->IsMenuOpen("Dialogue Menu")) out.blockers.push_back("the player is in a conversation: finish it");
         if (ui && !ui->IsSavingAllowed()) out.blockers.push_back("the game is saving or can't save right now");
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player) { out.blockers.push_back("player not available"); return out; }
-        if (player->IsInCombat()) out.blockers.push_back("she is in combat");
-        if (player->IsInKillMove()) out.blockers.push_back("she is in a kill move");
-        if (player->GetCurrentScene()) out.blockers.push_back("she is in a scripted scene");
+        if (player->IsInCombat()) out.blockers.push_back("the player is in combat");
+        if (player->IsInKillMove()) out.blockers.push_back("the player is in a kill move");
+        if (player->GetCurrentScene()) out.blockers.push_back("the player is in a scripted scene");
         if (auto* controls = RE::ControlMap::GetSingleton(); controls && !controls->IsMovementControlsEnabled()) {
-            out.blockers.push_back("her controls are taken by a script (a cutscene, an animation scene such as OStim, or a quest)");
+            out.blockers.push_back("the player's controls are taken by a script (a cutscene, an animation scene such as OStim, or a quest)");
         }
         const bool mounted = player->IsOnMount();
-        if (mounted) out.blockers.push_back("she is on a mount: dismount first");
+        if (mounted) out.blockers.push_back("the player is on a mount: dismount first");
         if (auto* state = player->AsActorState()) {
             // Riding is a sit state too (BUG-078): on a horse, "dismount" is the only advice.
-            if (!mounted && state->GetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal) out.blockers.push_back("she is sitting, lying down or using furniture: get up first");
-            if (state->GetKnockState() != RE::KNOCK_STATE_ENUM::kNormal) out.blockers.push_back("she is knocked down or ragdolled");
-            if (state->IsBleedingOut()) out.blockers.push_back("she is bleeding out");
-            if (state->IsSwimming()) out.warnings.push_back("she is swimming");
+            if (!mounted && state->GetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal) out.blockers.push_back("the player is sitting, lying down or using furniture: get up first");
+            if (state->GetKnockState() != RE::KNOCK_STATE_ENUM::kNormal) out.blockers.push_back("the player is knocked down or ragdolled");
+            if (state->IsBleedingOut()) out.blockers.push_back("the player is bleeding out");
+            if (state->IsSwimming()) out.warnings.push_back("the player is swimming");
         }
-        if (player->IsInRagdollState()) out.blockers.push_back("she is ragdolled");
-        if (player->IsInMidair()) out.blockers.push_back("she is in the air (jumping or falling): try again in a moment");
-        if (player->GetGrabbedRef()) out.blockers.push_back("she is holding an object: drop it first");
+        if (player->IsInRagdollState()) out.blockers.push_back("the player is ragdolled");
+        if (player->IsInMidair()) out.blockers.push_back("the player is in the air (jumping or falling): try again in a moment");
+        if (player->GetGrabbedRef()) out.blockers.push_back("the player is holding an object: drop it first");
         if (auto* race = player->GetRace()) {
             const char* edid = race->GetFormEditorID();
             const std::string id = edid ? edid : "";
             if (id.find("WerewolfBeastRace") != std::string::npos || id.find("VampireBeastRace") != std::string::npos) {
-                out.warnings.push_back("she is in beast form (face tools would act on the beast's head)");
+                out.warnings.push_back("the player is in beast form (face tools would act on the beast's head)");
             }
         }
         return out;

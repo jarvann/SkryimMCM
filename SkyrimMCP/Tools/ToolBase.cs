@@ -158,12 +158,12 @@ public abstract class ToolBase
             else reasons.AddRange(blockers.Where(b => stillWords.Any(w => b.Contains(w, StringComparison.OrdinalIgnoreCase))));
             // BUG-077: a capture's neutral-pose reset pulled her out of a chair (seen in game); measurements also need her
             // standing. "camera-seated" is a capture that keeps her pose (CaptureFace neutralPose=false).
-            if (kind == "camera") reasons.AddRange(blockers.Where(b => b.Contains("sitting, lying")).Select(b => b + " (a capture would pull her out of it)"));
+            if (kind == "camera") reasons.AddRange(blockers.Where(b => b.Contains("sitting, lying")).Select(b => b + " (a capture would pull the player out of it)"));
             if (kind is "camera" or "camera-seated") reasons.AddRange(blockers.Where(b => b.Contains("on a mount")));
             // The capture refuses with a pausing menu open (BUG-057); say so in the look-ahead too (BUG-078).
             if (kind is "camera" or "camera-seated")
                 reasons.AddRange(blockers.Where(b => b.Contains("a menu is open") || b.Contains("mod's menu") ||
-                                                     (b.Contains(" is open (") && !b.Contains("before she is moved"))));
+                                                     (b.Contains(" is open (") && !b.Contains("before she is moved") && !b.Contains("before the player is moved"))));
             if (kind == "face" && actor == "player") reasons.AddRange(notes.Where(n => n.Contains("beast form")));
             // BUG-081: a mod's modal menu or a message box is waiting on the player (MCM Recorder, a start-up mod setting her
             // up): don't rebuild her head underneath it.
@@ -189,7 +189,7 @@ public abstract class ToolBase
                 ["className"] = "OActor", ["functionName"] = "IsInOStim", ["args"] = new JsonArray(actor),
             });
             if (r?["result"] is JsonValue v && v.TryGetValue<bool>(out var inScene) && inScene)
-                return (actor == "player" ? "she is" : actor + " is") + " in an OStim scene: wait until it ends";
+                return (actor == "player" ? "the player is" : actor + " is") + " in an OStim scene: wait until it ends";
         }
         catch (Exception) { }
         return null;
