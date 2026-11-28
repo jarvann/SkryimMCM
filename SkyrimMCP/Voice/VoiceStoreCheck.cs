@@ -48,6 +48,16 @@ internal static class VoiceStoreCheck
             SkyLinkSettings.GameDocumentsFolder = before;
             try { Directory.Delete(temp, recursive: true); } catch (IOException) { }
         }
+        // Search by words (Steam test 2026-11-28: "old woman" found nothing).
+        var oldMan = new ElevenLabsVoice.VoiceInfo("a1", "Bill", "premade", "Wise and gravelly", new Dictionary<string, string> { ["gender"] = "male", ["age"] = "old" }, null);
+        var oldWoman = new ElevenLabsVoice.VoiceInfo("a2", "Ruth", "premade", null, new Dictionary<string, string> { ["gender"] = "female", ["age"] = "old" }, null);
+        var youngWoman = new ElevenLabsVoice.VoiceInfo("a3", "Jessica", "premade", null, new Dictionary<string, string> { ["gender"] = "female", ["age"] = "young" }, null);
+        List<ElevenLabsVoice.VoiceInfo> pool = [oldMan, oldWoman, youngWoman];
+        string Found(string q) => string.Join(",", ElevenLabsVoice.Matching(pool, ElevenLabsVoice.SearchWords(q)).Select(v => v.Name));
+        Expect(Found("old woman") == "Ruth", "'old woman' didn't find only the old female voice: " + Found("old woman"));
+        Expect(Found("old man") == "Bill", "'old man' didn't find only the old male voice ('male' must not match 'female'): " + Found("old man"));
+        Expect(Found("female") == "Ruth,Jessica", "'female' didn't find both female voices: " + Found("female"));
+        Expect(Found("gravelly elderly man") == "Bill", "a description word with a synonym didn't match: " + Found("gravelly elderly man"));
         return failures;
     }
 }
