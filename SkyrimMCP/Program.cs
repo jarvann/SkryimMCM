@@ -48,11 +48,11 @@ class Program
             Environment.ExitCode = failures.Count == 0 ? 0 : 1;
             return;
         }
-        // FEAT-294/295: `dotnet SkyrimMCP.dll --check-records <game Data folder> <output folder> [slot records .json]` writes test plugins with dialogue and
+        // FEAT-294/295: `dotnet SkyrimMCP.dll --check-records <game Data folder> <output folder> [slot records .json] [slot plugin args .json, released SkyLinkAI.esp]` writes test plugins with dialogue and
         // packages, reads them back and prints the checks (run from WSL; no game needed, only Skyrim.esm for the package copies).
         if (args.Length >= 3 && args[0] == "--check-records")
         {
-            Environment.ExitCode = Checks.RecordChecks.Run(args[1], args[2], args.Length > 3 ? args[3] : null);
+            Environment.ExitCode = Checks.RecordChecks.Run(args[1], args[2], args.Length > 3 ? args[3] : null, args.Length > 5 ? args[4] : null, args.Length > 5 ? args[5] : null);
             return;
         }
         // FEAT-310: `--face-check <face.nif> [...]` checks the face file tools on a real face file without the game (Face/FaceCheck.cs).

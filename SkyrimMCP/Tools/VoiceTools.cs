@@ -277,6 +277,15 @@ public class VoiceTools : ToolBase
             byte[] wav;
             try { wav = await File.ReadAllBytesAsync(wavPath); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new Played(null, "The line's file couldn't be read: " + ex.Message, null); }
+            // Bug 17 / FEAT-316: a made character with a dialogue slot says it as their own line (subtitles, lips, and none of their idle
+            // chatter over it); a sound played at them can't hold their chatter off.
+            string? sayWhy = null;
+            if (SkyrimMCP.Characters.SlotRegistry.SlotForRef(CharacterVoices.NormalRef(refId)) != null)
+            {
+                sayWhy = await Dialogue.LiveSay.SayAsync(_pipe, CharacterVoices.NormalRef(refId), Dialogue.LiveDialogue.Plain(text), wav,
+                    Path.Combine(SkyLinkSettings.Folder, "Dialogue", "said"));
+                if (sayWhy == null) return new Played($"game, said by {name ?? "the character"} (subtitles and lip sync from the game)", null, null);
+            }
             var (rel, stageWhy) = VoicePlayback.StageForGame(wav, WavPcm.Seconds(wav));
             if (rel != null)
             {
@@ -287,7 +296,7 @@ public class VoiceTools : ToolBase
                     await NotifyInGame(subtitle.Length > 200 ? subtitle[..197] + "..." : subtitle);
                     var placed = r?["placed"]?.GetValue<bool>();
                     return new Played(placed == false ? "game (not placed: the character isn't loaded nearby)" : $"game, at {r?["speaker"] ?? name}",
-                        null, r?["note"]?.ToString());
+                        null, sayWhy == null ? r?["note"]?.ToString() : $"Played as a sound, not said as their line ({sayWhy}), so their own chatter can talk over it.");
                 }
                 catch (McpException ex)
                 {

@@ -52,6 +52,7 @@ set(LOGIC_SOURCES
     src/LogicMain.cpp
     src/NPCManager.cpp
     src/BehaviourManager.cpp
+    src/LiveDialogueManager.cpp
     src/PapyrusBridge.cpp
     src/PlayerQueries.cpp
     src/AppearanceManager.cpp

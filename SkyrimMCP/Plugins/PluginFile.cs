@@ -1228,8 +1228,8 @@ public static partial class PluginWriter
                     if (priority is < 0 or > 100) throw new ArgumentException($"{where}: priority is 0 to 100.");
                     list.Add(new NewQuest
                     {
-                        EditorId = edid, Name = Str("name"), StartGameEnabled = Flag("startGameEnabled"), RunOnce = Flag("runOnce"),
-                        Priority = (byte)priority, Scripts = scripts,
+                        EditorId = edid, ObjectId = objectId, Name = Str("name"), StartGameEnabled = Flag("startGameEnabled"), RunOnce = Flag("runOnce"),
+                        Priority = (byte)priority, Scripts = scripts, ExtraFlags = (ushort)(o["extraFlags"] == null ? 0 : Number(o["extraFlags"], where)),
                     });
                     break;
                 case "NPC_" or "NPC":
@@ -1295,7 +1295,11 @@ public static partial class PluginWriter
                         Template = Str("template") ?? throw new ArgumentException($"{where}: a package needs the game package to copy (template, such as Skyrim.esm|0x000DD837)."),
                     });
                     break;
-                default: throw new ArgumentException($"{where}: type '{kind}' isn't supported yet (GLOB, QUST, NPC_, FACT, KYWD, PACK).");
+                case "DIAL" or "DLBR":
+                    // FEAT-316: SkyLinkAI.esp's live dialogue pool (scripts/build-slot-plugin.py).
+                    list.Add(ParseDialogue(kind, o, edid, objectId, where));
+                    break;
+                default: throw new ArgumentException($"{where}: type '{kind}' isn't supported yet (GLOB, QUST, NPC_, FACT, KYWD, PACK, DIAL, DLBR).");
             }
         }
         return list;

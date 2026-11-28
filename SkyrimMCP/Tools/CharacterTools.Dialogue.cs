@@ -24,8 +24,9 @@ public partial class CharacterTools
         "player says, shown in the dialogue menu; text: the character's reply) or 'idle' (said now and then while going about). Write them with " +
         "the player, in the character's voice; plain text, no stage directions. A long reply is split at sentence ends into the game's " +
         "responses (about 150 characters each, nine at most). lineId: change that line (it needs auditioning again); remove true deletes it. " +
-        "New and changed lines aren't approved: audition each with AuditionCharacterLine. At most 30 of each kind.")]
-    public object WriteCharacterLine(string refId, string? kind = null, string? text = null, string? prompt = null, string? lineId = null, bool remove = false)
+        "New and changed lines aren't approved: audition each with AuditionCharacterLine. At most 30 of each kind. A changed or removed line " +
+        "leaves the character's live dialogue (FEAT-316) until approved again.")]
+    public async Task<object> WriteCharacterLine(string refId, string? kind = null, string? text = null, string? prompt = null, string? lineId = null, bool remove = false)
     {
         refId = refId.Trim();
         if (SlotEntry(refId) is not (var slot, var character)) return new { error = NotASlot };
@@ -41,7 +42,8 @@ public partial class CharacterTools
         {
             if (line == null) return new { error = "remove needs lineId." };
             lines.Remove(line);
-            return Saved(slot, entry, new { removed = lineId, left = lines.Count });
+            if (SaveLines(slot, entry) is string removeError) return new { error = removeError };
+            return new { removed = lineId, left = lines.Count, liveDialogue = await SyncLiveDialogue(slot, refId) };
         }
         kind = (kind ?? line?["kind"]?.ToString() ?? "").Trim().ToLowerInvariant();
         if (!DialogueStore.Kinds.Contains(kind)) return new { error = "kind must be greeting, topic or idle." };
@@ -65,13 +67,16 @@ public partial class CharacterTools
         line["kind"] = kind;
         line["text"] = text;
         line["prompt"] = prompt;
-        line["approved"] = false;
+        var wasApproved = line["approved"]?.GetValue<bool>() == true;
         line["clips"] = new JsonArray();
-        return Saved(slot, entry, new
+        line["approved"] = false;
+        if (SaveLines(slot, entry) is string saveError) return new { error = saveError };
+        return new
         {
             line = line["id"]?.ToString(), kind, prompt, responses,
+            liveDialogue = wasApproved ? await SyncLiveDialogue(slot, refId) : null,
             next = "AuditionCharacterLine with this lineId shows it in the game (and speaks it when text to speech is set up); then ask the player whether to keep it.",
-        });
+        };
     }
 
     private static string? SaveLines(int slot, JsonObject entry)
@@ -107,6 +112,15 @@ public partial class CharacterTools
                 spoken = Voiced(l) ? "yes" : "not yet (silent in an export unless spoken by then)",
             }),
             approved = lines.Count(l => l["approved"]?.GetValue<bool>() == true),
+            // FEAT-316: which lines the character says in the game now (without exporting).
+            liveInGame = character["talk"] is JsonObject talk
+                ? new
+                {
+                    dialogueSlot = talk["slot"]?.GetValue<int>(), lines = (talk["live"] as JsonArray ?? []).Select(x => x?["line"]?.ToString()),
+                    note = "Live in the game: greetings, the dialogue menu's topics and idle lines. The first time needs SkyLink AI 1.7.1's SkyLinkAI.esp " +
+                           "(and Seq\\SkyLinkAI.seq) and a game restart; new voice files are heard from the next start.",
+                }
+                : (object)"None yet: approved lines become live dialogue (up to 2 greetings, 4 topics and 2 idle lines).",
             speech = ready ? $"ready{((entry?["ttsVoice"]?.ToString() ?? Voice.CharacterVoices.VoiceOf(refId)) is string v ? $" (voice {v})" : ": choose a voice with SetElevenLabsVoice, or give ttsVoice in AuditionCharacterLine")}" : why,
             note = lines.Count == 0 ? "No lines yet: WriteCharacterLine adds them." : "Approved lines go into ExportCharacter's mod as the character's own dialogue.",
         };
@@ -142,14 +156,14 @@ public partial class CharacterTools
         {
             line["approved"] = keep;
             var left = DialogueStore.Lines(entry).Count(l => l["approved"]?.GetValue<bool>() != true);
-            return Saved(slot, entry, new { line = line["id"]?.ToString(), approved = keep, notApprovedYet = left });
+            if (SaveLines(slot, entry) is string approveError) return new { error = approveError };
+            return new { line = line["id"]?.ToString(), approved = keep, notApprovedYet = left, liveDialogue = await SyncLiveDialogue(slot, refId) };
         }
 
         List<string> responses;
         try { responses = DialogueStore.Responses(line); }
         catch (ArgumentException ex) { return new { error = ex.Message }; }
-        if (line["kind"]?.ToString() == "topic") await NotifyInGame($"You: {line["prompt"]}");
-        foreach (var r in responses) await NotifyInGame($"{name}: {r}");
+        var shownBy = "As notifications in the game (the real dialogue menu shows approved lines once they are live or exported).";
 
         // Speech: each response once per wording (a changed line is spoken again).
         var (ready, why) = DialogueVoice.Check();
@@ -183,15 +197,30 @@ public partial class CharacterTools
                     failed = ex.Message;
                 }
             }
-            speech = failed != null ? "Speech failed: " + failed : PcAudio.PlayInTurn(wavs) is string notPlayed ? "Made, but not played: " + notPlayed : "Playing on the PC now.";
+            string? notSaid = "no speech";
+            if (failed == null)
+            {
+                // Bug 17 / FEAT-316: said by the game at the character (subtitles, lips, no idle chatter over it), else on the PC.
+                byte[]? joined = null;
+                try { joined = LiveDialogue.JoinedClip(line, responses); }
+                catch (Exception ex) when (ex is IOException or InvalidDataException) { notSaid = ex.Message; }
+                notSaid = joined == null ? notSaid : await LiveSay.SayAsync(_pipe, refId, LiveDialogue.Plain(string.Join(" ", responses)), joined, DialogueStore.ClipFolder(slot));
+            }
+            if (failed == null && notSaid == null) { speech = "Said by the character in the game now."; shownBy = "As the character's own subtitles in the game."; }
+            else speech = failed != null ? "Speech failed: " + failed : PcAudio.PlayInTurn(wavs) is string notPlayed ? "Made, but not played: " + notPlayed : $"Playing on the PC now (not in the game: {notSaid}).";
             // Steam test 2026-11-28: auditions spent credits without saying so. About one credit a character (eleven_multilingual_v2).
             speech += madeCharacters > 0 ? $" Spoken now: {madeCharacters} characters, about {madeCharacters} ElevenLabs credits." : " Already spoken before in these words: no credits used.";
         }
-        if (SaveLines(slot, entry) is string saveError) return new { error = saveError };
+        if (!speech.StartsWith("Said by", StringComparison.Ordinal))
+        {
+            if (line["kind"]?.ToString() == "topic") await NotifyInGame($"You: {line["prompt"]}");
+            foreach (var r in responses) await NotifyInGame($"{name}: {r}");
+        }
+        if (SaveLines(slot, entry) is string auditionError) return new { error = auditionError };
         return new
         {
             line = line["id"]?.ToString(), kind = line["kind"]?.ToString(), prompt = line["prompt"]?.ToString(), responses,
-            shown = "As notifications in the game (the real dialogue menu shows them once the exported mod is installed).", speech,
+            shown = shownBy, speech,
             // FEAT-312: as a question the client can put on a card.
             question = new Question("approve", "Keep line", $"Keep this line for {name}?",
                 [Choice.Of("Keep it", true), Choice.Of("Not yet", false), Choice.Of("Rewrite it", "rewrite: WriteCharacterLine with this lineId")]).ToReply(),

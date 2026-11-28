@@ -372,6 +372,10 @@ public class PluginTools : ToolBase
                     var temp = file + ".tmp";
                     File.WriteAllBytes(temp, built.Bytes);
                     File.Move(temp, file, overwrite: true);
+                    // FEAT-316: a start-game-enabled quest with dialogue needs the plugin's SEQ file beside it (Data\Seq\<plugin>.seq).
+                    var spec = new NewPlugin { Name = name, Records = parsed };
+                    if (parsed.OfType<NewTopic>().Any() && parsed.OfType<NewQuest>().Any(q => q.StartGameEnabled))
+                        File.WriteAllBytes(Path.ChangeExtension(file, ".seq"), PluginWriter.SeqFile(spec, built));
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new { error = $"Couldn't write {file}: {ex.Message}" }; }
             }

@@ -22,7 +22,7 @@ public static class RecordChecks
     }
 
     /// <summary>slotScriptJson: optional, the records build-slot-plugin.py sends (its behaviour part), checked against Behaviour's own.</summary>
-    public static int Run(string dataFolder, string outFolder, string? slotScriptJson = null)
+    public static int Run(string dataFolder, string outFolder, string? slotScriptJson = null, string? slotArgs = null, string? releasedPlugin = null)
     {
         Directory.CreateDirectory(outFolder);
         byte[]? Source(string reference) => GameRecords.Read(reference, dataFolder, "PACK");
@@ -174,6 +174,12 @@ public static class RecordChecks
                 Check(a.Bytes.AsSpan().SequenceEqual(b.Bytes), $"build-slot-plugin.py's {fromScript.Count} behaviour records match Behaviour.cs byte for byte");
             }
             catch (Exception ex) when (ex is ArgumentException or IOException or JsonException) { Check(false, "slot script records: " + ex.Message); }
+        }
+        // FEAT-316: the whole slot plugin from build-slot-plugin.py --dump-args, against the released one.
+        if (slotArgs != null && releasedPlugin != null)
+        {
+            try { SlotPluginChecks.Run(dataFolder, Path.Combine(outFolder, "slot-plugin"), slotArgs, releasedPlugin, Check); }
+            catch (Exception ex) when (ex is ArgumentException or IOException or InvalidDataException or JsonException) { Check(false, "slot plugin: " + ex.Message); }
         }
         Console.WriteLine(JsonSerializer.Serialize(new { passed = _passed, failed = _failed, wrote = outFolder, voiceExample = paths.Take(3) }));
         return _failed;

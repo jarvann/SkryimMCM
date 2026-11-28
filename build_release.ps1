@@ -53,6 +53,9 @@ New-Item -ItemType Directory -Path "$OutputDir\fomod", $Slots -Force | Out-Null
 Copy-Item "fomod\ModuleConfig.xml" "$OutputDir\fomod\" -Force
 (Get-Content "fomod\info.xml" -Raw).Replace("@VERSION@", $Version) | Set-Content "$OutputDir\fomod\info.xml" -Encoding UTF8
 Copy-Item "plugin\SkyLinkAI.esp" "$Slots\" -Force
+# FEAT-316: the plugin's start-game-enabled dialogue quest needs its SEQ file (Data\Seq\SkyLinkAI.seq).
+New-Item -ItemType Directory -Path "$Slots\Seq" -Force | Out-Null
+Copy-Item "plugin\SkyLinkAI.seq" "$Slots\Seq\" -Force
 
 # FEAT-300: each AI client's setup steps and example config (text only, no keys), installed under
 # SKSE\Plugins\SkyLinkAI\AI clients\<client>\ when ticked in the installer.
