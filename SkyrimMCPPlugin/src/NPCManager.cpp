@@ -694,16 +694,80 @@ namespace SkyrimMCP::NPCManager {
             return false;
         }
 
+        // FEAT-313: how old an NPC looks, from what its face is made of: the complexion (its head texture set's detail map: the
+        // game's _Age40 and _Age50 wrinkles), an elder's hair or brows (HairMaleElder*, HairFemaleElder*), and grey or white hair.
+        struct AgeLook {
+            int detailAge = 0;
+            bool elderHair = false;
+            bool greyHair = false;
+            int Oldness() const { return (detailAge >= 50 ? 2 : detailAge >= 40 ? 1 : 0) + (elderHair ? 2 : 0) + (greyHair ? 1 : 0); }
+        };
+        AgeLook LooksAged(RE::TESNPC* npc) {
+            AgeLook look;
+            auto lower = [](const char* text) {
+                std::string t(text ? text : "");
+                std::transform(t.begin(), t.end(), t.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                return t;
+            };
+            if (auto* head = npc ? npc->headRelatedData : nullptr) {
+                if (auto* set = head->faceDetails) {
+                    for (auto& texture : set->textures) {
+                        const auto name = lower(texture.textureName.c_str());
+                        if (const auto at = name.find("_age"); at != std::string::npos) {
+                            int age = 0;
+                            for (size_t k = at + 4; k < name.size() && std::isdigit(static_cast<unsigned char>(name[k])); ++k) age = age * 10 + (name[k] - '0');
+                            look.detailAge = std::max(look.detailAge, age);
+                        }
+                        if (name.find("elder") != std::string::npos) look.detailAge = std::max(look.detailAge, 50);
+                    }
+                }
+                if (auto* hair = head->hairColor) {
+                    const auto& c = hair->color;
+                    const int hi = std::max({ int(c.red), int(c.green), int(c.blue) });
+                    const int lo = std::min({ int(c.red), int(c.green), int(c.blue) });
+                    look.greyHair = hi - lo < 22 && hi > 75;
+                }
+            }
+            using Type = RE::BGSHeadPart::HeadPartType;
+            for (int i = 0; npc && npc->headParts && i < npc->numHeadParts; ++i) {
+                auto* part = npc->headParts[i];
+                if (!part) continue;
+                const auto t = part->type.get();
+                if (t != Type::kHair && t != Type::kFacialHair && t != Type::kEyebrows) continue;
+                // "Elder" or "Old" as a word part of the editor ID ("HairFemaleElder03", "BrowsOld"), not inside one ("Golden").
+                const std::string id = part->GetFormEditorID() ? part->GetFormEditorID() : "";
+                const auto word = [&](std::string_view w) {
+                    for (auto at = id.find(w); at != std::string::npos; at = id.find(w, at + 1))
+                        if (at + w.size() >= id.size() || !std::islower(static_cast<unsigned char>(id[at + w.size()]))) return true;
+                    return false;
+                };
+                if (word("Elder") || word("Old") || lower(part->GetModel()).find("elder") != std::string::npos) look.elderHair = true;
+            }
+            return look;
+        }
+
+        json DescribeLook(const AgeLook& look) {
+            json signs = json::array();
+            if (look.detailAge > 0) signs.push_back(std::format("complexion of age {}", look.detailAge));
+            if (look.elderHair) signs.push_back("an elder's hair");
+            if (look.greyHair) signs.push_back("grey hair");
+            const int o = look.Oldness();
+            return {{"looks", o >= 3 ? "old" : o >= 1 ? "middle-aged" : "young"}, {"signs", signs}};
+        }
+
         // A plain NPC of this race and sex to copy: not the player, not built from a template (its look and stats would come
         // from somewhere else), preferring one that isn't unique.
         // (2026-11-22: the first version took the first match in the form list, which for a Nord man was the Headless Horseman.)
-        RE::TESNPC* FindTemplate(RE::TESRace* race, bool female) {
+        // FEAT-313: age ("young", "adult", "old" or empty) prefers templates that look it; avoid holds templates other characters were
+        // made from (Roggvir and Roggvir Jr came out with one face); seed varies the choice between equally good templates.
+        RE::TESNPC* FindTemplate(RE::TESRace* race, bool female, const std::string& age = {}, const std::vector<RE::FormID>& avoid = {},
+                                 std::uint32_t seed = 0) {
             auto* data = RE::TESDataHandler::GetSingleton();
             if (!data || !race) return nullptr;
             constexpr RE::FormID kCitizenClass = 0x0001326B;
             using Flag = RE::ACTOR_BASE_DATA::Flag;
             RE::TESNPC* best = nullptr;
-            int bestScore = -100;
+            double bestScore = -1000.0;
             for (auto* npc : data->GetFormArray<RE::TESNPC>()) {
                 if (!npc || npc->GetFormID() == 0x7 || npc->race != race) continue;
                 if ((npc->GetSex() == RE::SEX::kFemale) != female) continue;
@@ -724,8 +788,17 @@ namespace SkyrimMCP::NPCManager {
                 if (npc->defaultOutfit) score += 1;
                 if (!flags.any(Flag::kEssential, Flag::kProtected)) score += 1;
                 if (npc->GetAggressionLevel() >= RE::ACTOR_AGGRESSION::kVeryAggressive) score -= 8;  // someone's enemy: the last choice
-                if (score > bestScore) {
-                    bestScore = score;
+                const auto look = LooksAged(npc);
+                const int oldness = look.Oldness();
+                if (age == "old") score += oldness >= 2 ? 3 * oldness : oldness == 1 ? 1 : -6;
+                else if (age == "adult") score += oldness >= 3 ? -5 : look.detailAge >= 40 ? 1 : 0;
+                else if (age == "young") score -= 3 * oldness;
+                else if (oldness >= 3) score -= 3;                             // not asked: the player's own generation is likelier
+                if (std::find(avoid.begin(), avoid.end(), id) != avoid.end()) score -= 6;
+                // Between templates as good as each other, a different one each time.
+                const double jitter = seed ? static_cast<double>(((id * 2654435761u) ^ seed) % 1000u) / 500.0 : 0.0;
+                if (score + jitter > bestScore) {
+                    bestScore = score + jitter;
                     best = npc;
                 }
             }
@@ -1507,7 +1580,15 @@ namespace SkyrimMCP::NPCManager {
 
         RE::TESNPC* tmpl = asked;
         if (!tmpl) {
-            tmpl = FindTemplate(race, female);
+            // FEAT-313: an age, the templates other characters were made from, and a seed for variety.
+            std::vector<RE::FormID> avoidTemplates;
+            if (params.contains("avoidTemplates") && params["avoidTemplates"].is_array()) {
+                for (const auto& a : params["avoidTemplates"]) {
+                    if (!a.is_string()) continue;
+                    try { avoidTemplates.push_back(Helpers::ParseFormId(a.get<std::string>())); } catch (...) {}
+                }
+            }
+            tmpl = FindTemplate(race, female, params.value("age", std::string()), avoidTemplates, params.value("seed", 0u));
             if (!tmpl) return {{"error", std::format("No NPC of race {:08X} ({}) to copy from", race->GetFormID(), female ? "female" : "male")}};
         }
 
@@ -1603,6 +1684,7 @@ namespace SkyrimMCP::NPCManager {
             {"female", female},
             {"template", std::format("{:08X}", tmpl->GetFormID())},
             {"templateName", tmpl->GetName()},
+            {"templateLooks", DescribeLook(LooksAged(tmpl))},
             {"face", face},
             {"templateSharedHeadData", sharedHead},
             {"runtimeForm", (npc->GetFormID() >> 24) == 0xFF},

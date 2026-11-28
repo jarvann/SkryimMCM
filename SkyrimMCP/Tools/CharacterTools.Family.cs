@@ -157,7 +157,8 @@ public partial class CharacterTools
                 stillToMake = stillToMake.Count > 0 ? stillToMake : null,
                 howTo = "For each living relative the player named who isn't made yet, offer to make them: SpawnNpc with family set to their role " +
                     "(the roles: SetFamilyRole without arguments) and a race that fits the story. SpawnNpc still asks follower, marriage, attraction " +
-                    "and home for each; the first home given becomes the family home.",
+                    "and home for each; the first home given becomes the family home. The role sets their age and family look (grandparents old, " +
+                    "parents, aunts and uncles adult, children young; FEAT-313); pass age when the story says otherwise (a young stepmother, an old uncle).",
             },
             note = "Keep the story in mind when the player talks about the family; the secrets stay unspoken unless the player raises them.",
         };
