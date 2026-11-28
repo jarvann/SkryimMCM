@@ -120,7 +120,8 @@ public sealed class ElevenLabsVoice : IVoiceSynth
     }
 
     /// <summary>A voice on the player's ElevenLabs account.</summary>
-    public sealed record VoiceInfo(string Id, string Name, string? Category, string? Description, IReadOnlyDictionary<string, string> Labels, string? PreviewUrl);
+    public sealed record VoiceInfo(string Id, string Name, string? Category, string? Description, IReadOnlyDictionary<string, string> Labels, string? PreviewUrl,
+        bool FromLibrary = false);
 
     /// <summary>One page of the account's voices (GET /v2/voices), or why not.</summary>
     internal static async Task<(List<VoiceInfo>? Voices, string? NextPage, string? Why)> ListVoicesAsync(string? search, string? pageToken, int pageSize, CancellationToken ct)
@@ -186,8 +187,101 @@ public sealed class ElevenLabsVoice : IVoiceSynth
         var labels = (v["labels"] as JsonObject ?? [])
             .Where(kv => kv.Value is JsonValue val && val.TryGetValue<string>(out var s) && !string.IsNullOrWhiteSpace(s))
             .ToDictionary(kv => kv.Key, kv => kv.Value!.GetValue<string>());
-        return new VoiceInfo(v["voice_id"]?.GetValue<string>() ?? "", v["name"]?.GetValue<string>() ?? "", v["category"]?.GetValue<string>(),
-            v["description"]?.GetValue<string>(), labels, v["preview_url"]?.GetValue<string>());
+        // A voice added from the Voice Library carries its sharing record (who shared it, the original voice).
+        var sharing = v["sharing"] as JsonObject;
+        var fromLibrary = sharing?["public_owner_id"] is JsonValue owner && owner.TryGetValue<string>(out var o) && o.Length > 0
+                          && sharing["original_voice_id"] is JsonValue orig && orig.TryGetValue<string>(out var ov) && ov.Length > 0;
+        var id = v["voice_id"]?.GetValue<string>() ?? "";
+        return new VoiceInfo(id, v["name"]?.GetValue<string>() ?? "", v["category"]?.GetValue<string>(),
+            v["description"]?.GetValue<string>(), labels, v["preview_url"]?.GetValue<string>(), fromLibrary || LibraryVoices.Added(id));
+    }
+
+    /// <summary>A voice in ElevenLabs' public Voice Library, shared by its owner (GET /v1/shared-voices).</summary>
+    public sealed record SharedVoice(string OwnerId, string VoiceId, string Name, string? Category, string? Gender, string? Age, string? Accent,
+        string? Descriptive, string? UseCase, string? Language, string? Description, string? PreviewUrl, bool FreeUsersAllowed, long? UsedBy,
+        double? Rate = null);
+
+    /// <summary>
+    /// The Voice Library searched by description: gender and age words go to ElevenLabs' own filters, every other word must match the
+    /// voice's name, description, accent, style or use (the same word matching as ListElevenLabsVoices). Up to 300 voices looked at.
+    /// </summary>
+    internal static async Task<(List<SharedVoice>? Voices, string? Why)> SearchLibraryAsync(string? search, int pageSize, CancellationToken ct)
+    {
+        var words = SearchWords(search);
+        string? gender = null, age = null;
+        foreach (var w in words.ToList())
+        {
+            var meant = SearchSynonyms.TryGetValue(w, out var alts) ? alts : [w];
+            if (meant.Contains("female")) { gender = "female"; } else if (meant.Contains("male")) gender ??= "male";
+            if (meant.Contains("old")) age = "old"; else if (meant.Contains("young")) age = "young"; else if (meant.Contains("middle aged")) age = "middle_aged";
+            if (meant.All(m => m is "female" or "male" or "old" or "young" or "middle aged")) words.Remove(w);
+        }
+        var found = new List<SharedVoice>();
+        for (var page = 0; page < 3 && found.Count < pageSize; page++)
+        {
+            var query = $"v1/shared-voices?page_size=100&page={page}" + (gender != null ? "&gender=" + gender : "") + (age != null ? "&age=" + age : "");
+            var (json, why) = await GetJson(query, ct);
+            if (json == null) return found.Count > 0 ? (found, null) : (null, why);
+            var batch = (json["voices"] as JsonArray ?? []).OfType<JsonObject>().Select(Shared).ToList();
+            found.AddRange(batch.Where(v =>
+            {
+                var text = " " + string.Join(" ", new[] { v.Name, v.Description, v.Accent, v.Descriptive, v.UseCase, v.Language, v.Gender, v.Age }
+                    .Where(t => t != null)).Replace('_', ' ').ToLowerInvariant() + " ";
+                bool Has(string w) => w.Contains(' ') ? text.Contains(w) : System.Text.RegularExpressions.Regex.IsMatch(text, $@"(?<![a-z]){System.Text.RegularExpressions.Regex.Escape(w)}");
+                return words.All(w => Has(w) || (SearchSynonyms.TryGetValue(w, out var a2) && a2.All(Has)));
+            }));
+            if (json["has_more"]?.GetValue<bool>() != true) break;
+        }
+        return (found.Take(Math.Clamp(pageSize, 1, 100)).ToList(), null);
+    }
+
+    static SharedVoice Shared(JsonObject v)
+    {
+        string? S(string k) => v[k] is JsonValue x && x.TryGetValue<string>(out var t) && !string.IsNullOrWhiteSpace(t) ? t : null;
+        long? used = v["cloned_by_count"] is JsonValue c && c.TryGetValue<long>(out var n) ? n : null;
+        return new SharedVoice(S("public_owner_id") ?? "", S("voice_id") ?? "", S("name") ?? "", S("category"), S("gender"), S("age"), S("accent"),
+            S("descriptive"), S("use_case"), S("language"), S("description"), S("preview_url"),
+            v["free_users_allowed"] is JsonValue f && f.TryGetValue<bool>(out var fb) && fb, used,
+            v["rate"] is JsonValue r && r.TryGetValue<double>(out var rate) ? rate : null);
+    }
+
+    /// <summary>Adds a Voice Library voice to the account (POST /v1/voices/add/{owner}/{voice}); the new voice's ID, or why not.</summary>
+    internal static async Task<(string? VoiceId, string? Why)> AddLibraryVoiceAsync(string ownerId, string voiceId, string newName, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(ownerId) || ownerId.Any(c => !char.IsLetterOrDigit(c)) || string.IsNullOrWhiteSpace(voiceId) || voiceId.Any(c => !char.IsLetterOrDigit(c)))
+            return (null, "ownerId and voiceId must be the IDs SearchVoiceLibrary gave (letters and digits).");
+        var (key, why) = Key();
+        if (key == null) return (null, why);
+        HttpRequestMessage Make()
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, $"v1/voices/add/{ownerId}/{voiceId}")
+            {
+                Content = JsonContent.Create(new JsonObject { ["new_name"] = newName }),
+            };
+            request.Headers.Add("xi-api-key", key);
+            return request;
+        }
+        try
+        {
+            using var response = await SendWithRetry(Make, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                var (status, _) = await ErrorDetail(response, ct);
+                var problem = await Problem(response, ct);
+                if (status == "missing_permissions" || (int)response.StatusCode == 403)
+                    problem = "The stored key may not add voices: on ElevenLabs make a key with Voices set to write (Developers, API keys), " +
+                              "then OpenApiKeyPage replaces the stored one. " + problem;
+                return (null, problem);
+            }
+            var json = await response.Content.ReadFromJsonAsync<JsonObject>(ct);
+            var added = json?["voice_id"]?.GetValue<string>();
+            if (string.IsNullOrEmpty(added)) return (null, "ElevenLabs added the voice but didn't say its new ID: ListElevenLabsVoices shows it.");
+            LibraryVoices.Remember(added, ownerId, voiceId);
+            return (added, null);
+        }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested) { return (null, "ElevenLabs didn't answer in time."); }
+        catch (HttpRequestException ex) { return (null, "Couldn't reach ElevenLabs: " + ex.Message); }
+        catch (System.Text.Json.JsonException) { return (null, "ElevenLabs' reply couldn't be read."); }
     }
 
     /// <summary>The plan and this period's characters (GET /v1/user/subscription).</summary>

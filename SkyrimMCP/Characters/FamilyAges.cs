@@ -53,6 +53,9 @@ public static class FamilyAges
         return hi - lo < 22 && hi > 75;
     }
 
-    /// <summary>The grey an old relative's hair gets when the template's isn't grey already (the game draws it at twice: a light grey).</summary>
-    public const string ElderGrey = "#8E8A86";
+    /// <summary>
+    /// The grey an old relative's hair gets when the template's isn't grey already. Stored at half: the game draws hair at twice the
+    /// stored colour (BUG-035), and #8E8A86 drew as white on Test Grandmother (Steam test 2026-11-28); this draws as about #9C9690.
+    /// </summary>
+    public const string ElderGrey = "#4E4B48";
 }
