@@ -24,6 +24,15 @@ internal static class Program
 {
     private static async Task<int> Main(string[] args)
     {
+        // FEAT-299: connect AI clients (--setup), check them (--check), take SkyLink out (--remove).
+        if (args.Length > 0 && args[0] is "--setup" or "--check" or "--remove") return Setup.Run(args);
+        if (args.Length > 0 && args[0] is "--help" or "-h" or "/?")
+        {
+            Console.WriteLine("dotnet SkyLinkLauncher.dll [--server <path to SkyrimMCP.dll>] [--tools <full|core|core,character,...>]   (run by the AI client)");
+            Setup.PrintUsage();
+            return 0;
+        }
+
         string? server = null;
         string? tools = null;
         for (int i = 0; i < args.Length; i++)
