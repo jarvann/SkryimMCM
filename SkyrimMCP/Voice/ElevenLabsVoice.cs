@@ -121,15 +121,53 @@ public sealed class ElevenLabsVoice : IVoiceSynth
     /// <summary>One page of the account's voices (GET /v2/voices), or why not.</summary>
     internal static async Task<(List<VoiceInfo>? Voices, string? NextPage, string? Why)> ListVoicesAsync(string? search, string? pageToken, int pageSize, CancellationToken ct)
     {
-        var query = $"v2/voices?page_size={Math.Clamp(pageSize, 1, 100)}&include_total_count=false";
-        if (!string.IsNullOrWhiteSpace(search)) query += "&search=" + Uri.EscapeDataString(search.Trim());
-        if (!string.IsNullOrWhiteSpace(pageToken)) query += "&next_page_token=" + Uri.EscapeDataString(pageToken.Trim());
-        var (json, why) = await GetJson(query, ct);
-        if (json == null) return (null, null, why);
-        var voices = (json["voices"] as JsonArray ?? []).OfType<JsonObject>().Select(Voice).ToList();
-        var next = json["has_more"]?.GetValue<bool>() == true ? json["next_page_token"]?.GetValue<string>() : null;
-        return (voices, next, null);
+        // Steam test 2026-11-28: ElevenLabs' search matches the whole phrase, so "old woman" found nothing while "old" found a voice
+        // labelled "male, old". SkyLink fetches the voices (up to 300) and matches each word itself, in the name, labels and description,
+        // with plain words for the labels' terms (woman = female, man = male, elderly = old...).
+        var words = SearchWords(search);
+        if (words.Count == 0)
+        {
+            var query = $"v2/voices?page_size={Math.Clamp(pageSize, 1, 100)}&include_total_count=false";
+            if (!string.IsNullOrWhiteSpace(pageToken)) query += "&next_page_token=" + Uri.EscapeDataString(pageToken.Trim());
+            var (json, why) = await GetJson(query, ct);
+            if (json == null) return (null, null, why);
+            var page = (json["voices"] as JsonArray ?? []).OfType<JsonObject>().Select(Voice).ToList();
+            var nextPage = json["has_more"]?.GetValue<bool>() == true ? json["next_page_token"]?.GetValue<string>() : null;
+            return (page, nextPage, null);
+        }
+        var all = new List<VoiceInfo>();
+        string? token = null;
+        for (var pages = 0; pages < 3; pages++)
+        {
+            var query = "v2/voices?page_size=100&include_total_count=false" + (token != null ? "&next_page_token=" + Uri.EscapeDataString(token) : "");
+            var (json, why) = await GetJson(query, ct);
+            if (json == null) return all.Count > 0 ? (Matching(all, words), null, null) : (null, null, why);
+            all.AddRange((json["voices"] as JsonArray ?? []).OfType<JsonObject>().Select(Voice));
+            token = json["has_more"]?.GetValue<bool>() == true ? json["next_page_token"]?.GetValue<string>() : null;
+            if (token == null) break;
+        }
+        return (Matching(all, words).Take(Math.Clamp(pageSize, 1, 100)).ToList(), null, null);
     }
+
+    static readonly Dictionary<string, string[]> SearchSynonyms = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["woman"] = ["female"], ["women"] = ["female"], ["lady"] = ["female"], ["girl"] = ["female", "young"], ["she"] = ["female"],
+        ["man"] = ["male"], ["men"] = ["male"], ["guy"] = ["male"], ["boy"] = ["male", "young"], ["he"] = ["male"],
+        ["elderly"] = ["old"], ["aged"] = ["old"], ["older"] = ["old"], ["elder"] = ["old"], ["granny"] = ["old", "female"], ["grandmother"] = ["old", "female"],
+        ["grandfather"] = ["old", "male"], ["youthful"] = ["young"], ["younger"] = ["young"], ["middle"] = ["middle aged"],
+    };
+
+    internal static List<string> SearchWords(string? search) =>
+        (search ?? "").Split([' ', ',', ';', '/'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(w => w.Trim('"', '\'', '.').ToLowerInvariant()).Where(w => w.Length > 1 && w is not ("a" or "an" or "the" or "with" or "and" or "voice")).ToList();
+
+    // Every word must match (or one of its plain-word stand-ins); "male" must not match inside "female".
+    internal static List<VoiceInfo> Matching(List<VoiceInfo> voices, List<string> words) => voices.Where(v =>
+    {
+        var text = " " + string.Join(" ", new[] { v.Name, v.Description ?? "" }.Concat(v.Labels.Values)).Replace('_', ' ').ToLowerInvariant() + " ";
+        bool Has(string w) => w.Contains(' ') ? text.Contains(w) : System.Text.RegularExpressions.Regex.IsMatch(text, $@"(?<![a-z]){System.Text.RegularExpressions.Regex.Escape(w)}");
+        return words.All(w => Has(w) || (SearchSynonyms.TryGetValue(w, out var alts) && alts.All(Has)));
+    }).ToList();
 
     /// <summary>One voice by ID (GET /v1/voices/{id}), or why not.</summary>
     internal static async Task<(VoiceInfo? Voice, string? Why)> GetVoiceAsync(string voiceId, CancellationToken ct)
@@ -180,7 +218,13 @@ public sealed class ElevenLabsVoice : IVoiceSynth
             if (status == "missing_permissions")
                 return (true, "Saved. This key may not read the account's usage, so SkyLink can't show how many credits are left; " +
                     "it still works for voices if it has the Text to Speech and Voices permissions.");
-            return (true, $"Saved, but ElevenLabs couldn't check it just now ({(int)response.StatusCode}).");
+            // Steam test 2026-11-28: a key ID pasted instead of the key came back 400 and was saved. ElevenLabs answering at all with
+            // 400, 401 or 403 means it looked at the key and turned it down; only its own trouble (429, 5xx) leaves it unchecked.
+            var code = (int)response.StatusCode;
+            if (code is 400 or 401 or 403 or 404 or 422)
+                return (false, $"ElevenLabs didn't accept this ({code}{(status != null ? ", " + status : "")}). Paste the API key itself " +
+                    "(ElevenLabs: Developers, API keys; it starts with sk_), not its name or ID.");
+            return (true, $"Saved, but ElevenLabs couldn't check it just now ({code}).");
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
