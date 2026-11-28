@@ -76,6 +76,13 @@ public class PipeClient : IPipeClient
     /// </summary>
     public async Task<JsonNode?> SendRequestAsync(string action, JsonObject? parameters = null)
     {
+        // BUG-118: script calls on one character went unanswered (another stack held it); each timed-out call stays queued in the game's
+        // script engine for good. Another call on the same target soon after would only queue behind it, so it is refused at once.
+        string? scriptTarget = null;
+        if (action == "call_papyrus_function" && parameters?["target"]?.ToString() is { Length: > 0 } target &&
+            (parameters["wait"] is not JsonValue w || !w.TryGetValue<bool>(out var waits) || waits))
+            scriptTarget = target.Trim().ToUpperInvariant();
+        if (scriptTarget != null && StuckScriptTarget(scriptTarget) is string stuck) throw new McpException(stuck);
         await _sendLock.WaitAsync();
         try
         {
@@ -134,6 +141,7 @@ public class PipeClient : IPipeClient
             if (!success)
             {
                 var error = response["error"]?.GetValue<string>() ?? "Unknown error from SKSE plugin";
+                if (scriptTarget != null && error.StartsWith("Papyrus call timed out", StringComparison.Ordinal)) NoteStuckScriptTarget(scriptTarget);
                 if (error.Contains("timed out", StringComparison.OrdinalIgnoreCase))
                 {
                     if (GameDownNote() is string down) error = down + " (" + error + ")";
@@ -143,6 +151,7 @@ public class PipeClient : IPipeClient
             }
 
             var data = response["data"];
+            if (scriptTarget != null) lock (StuckTargets) StuckTargets.Remove(scriptTarget);
             // BUG-149: notice the race menu giving the player a new character ID (needs the load count: asked after this
             // request has let go of the pipe).
             if (action == "get_appearance" && data?["characterId"] != null)
@@ -170,6 +179,32 @@ public class PipeClient : IPipeClient
         {
             _sendLock.Release();
         }
+    }
+
+    // BUG-118: script call targets whose last call timed out, and when.
+    private static readonly Dictionary<string, DateTime> StuckTargets = [];
+    private static readonly TimeSpan StuckFor = TimeSpan.FromSeconds(30);
+
+    private static void NoteStuckScriptTarget(string target)
+    {
+        lock (StuckTargets) StuckTargets[target] = DateTime.UtcNow;
+    }
+
+    /// <summary>Why a script call on this target isn't sent now, or null when it can be.</summary>
+    private static string? StuckScriptTarget(string target)
+    {
+        DateTime when;
+        lock (StuckTargets)
+        {
+            if (!StuckTargets.TryGetValue(target, out when)) return null;
+            if (DateTime.UtcNow - when > StuckFor) { StuckTargets.Remove(target); return null; }
+        }
+        var ago = (int)(DateTime.UtcNow - when).TotalSeconds;
+        var wait = Math.Max(1, (int)(StuckFor.TotalSeconds - ago));
+        return $"Script calls on {target} aren't being answered: one {ago} s ago waited 5 s and is still queued in the game's script engine, so " +
+               $"another would only queue behind it (BUG-118). Not sent; it can be tried again in {wait} s. Usually another script holds that " +
+               "object (the Papyrus log's stack dump says 'Waiting on other stack for call'); StackReport shows what the script engine is busy with. " +
+               "SkyLink's tools that don't use scripts still work on it.";
     }
 
     /// <summary>
