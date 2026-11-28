@@ -55,6 +55,11 @@ namespace SkyrimMCP {
         // Removes one part (by FormID/editor ID, or the current part of a type). Not face or eyes.
         json RemoveHeadPart(const std::string& refId, const std::string& part, const std::string& type, bool refresh);
 
+        // FEAT-310: the character's head parts now and after a change (SetHeadPart's part/type/index, or remove), each with its mesh,
+        // record texture set, plugin and extra parts, so the server can rebuild a slot character's face file before anything changes.
+        // Changes nothing. Without part and type: only the current parts.
+        json HeadPartPlan(const std::string& refId, const std::string& part, const std::string& type, int index, bool remove);
+
         // FEAT-228: puts back head parts a preset lists ("Plugin.esp|00ABCD", as in a .jslot) that the
         // character doesn't have. RaceMenu's script preset loader drops parts with no sex flag or no
         // valid-race list (seen in game: an ears part), so the round trip re-adds them.

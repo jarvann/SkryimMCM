@@ -628,8 +628,11 @@ namespace SkyrimMCP::PapyrusBridge {
         // Wait for result with timeout
         std::string resultText;
         if (host->papyrusCallbackWait(rawCallback, 5000, &AppendToString, &resultText) != 0) {
-            return {{"error", "Papyrus call timed out: " + signature},
-                    {"note", "Function may have completed but result was not received in time"}};
+            // BUG-118: only the error text reaches the server, so it says what happened. The server refuses more calls on the same
+            // target for a while (they would queue behind this one); it matches the start of this message.
+            return {{"error", "Papyrus call timed out after 5 s: " + signature + (target.empty() ? std::string() : " on " + target) +
+                              ". It stays queued in the game's script engine and may still run later (its result is lost). A target that "
+                              "doesn't answer is usually held by another script."}};
         }
 
         json result;

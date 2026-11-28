@@ -536,6 +536,14 @@ namespace SkyrimMCP::Protocol {
             bool refresh = params.value("refresh", false);
             return GameThread(id, [=]() { return AppearanceManager::SetHeadPart(refId, part, type, index, refresh); });
         };
+        registry["head_part_plan"] = [](const std::string& id, const json& params) {
+            std::string refId = params.value("refId", "");
+            std::string part = params.value("part", "");
+            std::string type = params.value("type", "");
+            int index = params.value("index", -1);
+            bool remove = params.value("remove", false);
+            return GameThread(id, [=]() { return AppearanceManager::HeadPartPlan(refId, part, type, index, remove); });
+        };
         registry["studio"] = [](const std::string& id, const json& params) {
             std::string mode = params.value("mode", "status");
             std::string preset = params.value("preset", "neutral");

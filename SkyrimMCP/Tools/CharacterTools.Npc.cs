@@ -91,8 +91,11 @@ public partial class CharacterTools
         "FemaleYoungEager; SearchForms type voicetype lists them), default the template's. face 'player' also copies the player's OBody " +
         "preset. outfit: 'template' or 'player' (copies of what the player wears; default with face 'player'). marryable: can be " +
         "asked to marry, adults only. family: a role in the Player Family faction (Father, Mother, Brother, Sister, Cousin...; SetFamilyRole " +
-        "without a role lists them), any race, adults only, marryable only in a role that allows it (step-siblings; family_roles says). resemblance 0-1 (default 0.5 with family, else 0; needs RaceMenu and face 'template'): how much the " +
-        "face and hair colour take after the player's, in any race or sex. follower: can be recruited with the game's own dialogue (give it a voice " +
+        "without a role lists them), any race, adults only, marryable only in a role that allows it (step-siblings; family_roles says). resemblance 0-1 (needs RaceMenu and face 'template'; " +
+        "default by role: twin 0.85, parents, children and siblings 0.5, grandparents 0.35, aunts, uncles 0.3, cousins 0.2, step and in-law family 0; else 0): how much the " +
+        "face and hair colour take after the player's, in any race or sex. age: young, adult or old, picks a template that looks it (old: an elder's " +
+        "complexion and grey hair; a family role suggests one: grandparents old, parents, aunts and uncles adult, children young). Each new character " +
+        "gets a template no other of the player's characters was made from, when the race has one. follower: can be recruited with the game's own dialogue (give it a voice " +
         "that has follower lines, such as FemaleYoungEager, FemaleEvenToned or MaleEvenToned; without one it gets the even-toned voice). With SkyLinkAI.esp (25 slots of each race and sex) the character is kept by saves. With no free slot (or no SkyLinkAI.esp) nothing is " +
         "spawned unless preview is true: a PREVIEW is a runtime NPC for this session only, and a save made while one is in a loaded cell (even " +
         "after RemoveSpawnedNpc) can crash on load. Tell the player not to save until it's removed and they've left the area. Remove it with RemoveSpawnedNpc. " +
@@ -102,16 +105,16 @@ public partial class CharacterTools
         "to (women, men, everyone, no one, or 'mods decide'), asked only when a mod that keeps it is installed (ORomance, OSL Aroused); the " +
         "questions say so. Same-sex marriage needs nothing: the game lets anyone marry anyone. dryRun (default true) says what would be spawned.")]
     public async Task<object> SpawnNpc(string name, string? race = null, bool? female = null, string? template = null,
-        string face = "template", bool essential = false, bool keepSchedule = false, string? voice = null, string? outfit = null, bool? marryable = null, string? family = null, double? resemblance = null, bool? follower = null, string? attraction = null, string? home = null, bool dryRun = true, bool preview = false)
+        string face = "template", bool essential = false, bool keepSchedule = false, string? voice = null, string? outfit = null, bool? marryable = null, string? family = null, double? resemblance = null, bool? follower = null, string? attraction = null, string? home = null, bool dryRun = true, bool preview = false, string? age = null)
     {
         face = face.Trim().ToLowerInvariant();
         if (face is not ("template" or "player")) return new { error = "face must be 'template' or 'player'" };
         if (string.IsNullOrWhiteSpace(name)) return new { error = "name is required" };
+        var ageAsked = FamilyAges.Normal(age);
+        if (!string.IsNullOrWhiteSpace(age) && ageAsked == null) return new { error = "age must be young, adult or old" };
         if (await SafetyBlock("move") is string blocked) return new { error = "Not now: " + blocked };
         if (face == "player" && await RaceMenu.RaceMenuOpenError() is string open) return new { error = open };
-        var likeness = (float)Math.Clamp(resemblance ?? (string.IsNullOrWhiteSpace(family) || face == "player" ? 0 : 0.5), 0, 1);
         var likenessNote = face == "player" && resemblance > 0 ? "resemblance isn't used with face 'player': it is the player's face" : null;
-        if (face == "player") likeness = 0;
         var dress = string.IsNullOrWhiteSpace(outfit) ? face : outfit.Trim().ToLowerInvariant();
         if (dress is not ("template" or "player")) return new { error = "outfit must be 'template' or 'player'" };
 
@@ -137,6 +140,10 @@ public partial class CharacterTools
                 return new { error = $"A {familyRole} is kin by blood, so can't be married (only step roles can). Nothing was spawned: ask again with marryable false, or a step role." };
             if (!roleMarryable) marryable = false;
         }
+        // FEAT-313: the role suggests an age and how much the relative takes after the player (step and in-law family: not at all).
+        var ageChoice = ageAsked ?? FamilyAges.AgeFor(familyRole);
+        var likeness = face == "player" ? 0f : (float)Math.Clamp(resemblance ?? FamilyAges.ResemblanceFor(familyRole), 0, 1);
+        if (!string.IsNullOrWhiteSpace(template) && ageAsked != null) likenessNote = (likenessNote + " age isn't used with a named template: the template is the look.").Trim();
 
         // BUG-119: the dry run echoed any race text; the race is checked before anything else now.
         string? raceName = null;
@@ -183,6 +190,7 @@ public partial class CharacterTools
                 name,
                 family = familyRole,
                 resemblance = likeness,
+                age = string.IsNullOrWhiteSpace(template) ? ageChoice ?? "any (the player's generation preferred)" : "the named template's",
                 race = raceName ?? (template != null ? "the template's race" : "the player's race"),
                 sex = female is bool f ? (f ? "female" : "male") : template != null ? "the template's sex" : "the player's sex",
                 template = template ?? "a plain NPC of that race and sex",
@@ -207,10 +215,26 @@ public partial class CharacterTools
         if (female is bool sex) p["female"] = sex;
         if (!string.IsNullOrWhiteSpace(template)) p["template"] = template.Trim();
         p["allowPreview"] = preview;
+        if (string.IsNullOrWhiteSpace(template))
+        {
+            // FEAT-313: a template that looks the age, and not one another of this player's characters was made from (one face twice).
+            if (ageChoice != null) p["age"] = ageChoice;
+            p["avoidTemplates"] = new JsonArray((await UsedTemplates()).Select(t => (JsonNode)t).ToArray());
+            p["seed"] = Random.Shared.Next(1, int.MaxValue);
+        }
         p["avoidSlots"] = new JsonArray(SlotRegistry.Reserved().Select(i => (JsonNode)i).ToArray());
         // FEAT-305: a slot whose face files the game listed at start shows the new face at once.
         p["preferSlots"] = new JsonArray(SlotRegistry.KnownFreeSlots().Select(i => (JsonNode)i).ToArray());
-        var spawned = await _pipe.SendRequestAsync("spawn_npc", p);
+        JsonNode? spawned;
+        try { spawned = await _pipe.SendRequestAsync("spawn_npc", p); }
+        catch (McpException ex)
+        {
+            // The plugin's refusals come as exceptions: the exported head's files would be left behind.
+            if (face == "player") ExportedHead(presetName);
+            if (SlotsFull.Match(ex.Message) is { Success: true } full)
+                return await SlotsFullReply(name.Trim(), int.Parse(full.Groups[1].Value), int.Parse(full.Groups[2].Value), full.Groups[3].Value);
+            return new { error = ex.Message };
+        }
         if (spawned?["error"] != null)
         {
             if (face == "player") ExportedHead(presetName);   // the exported head's files aren't needed
@@ -357,7 +381,7 @@ public partial class CharacterTools
             else if (face == "template" && spawned["faceSource"] is JsonObject src && src["plugin"]?.ToString() is string facePlugin)
             {
                 (mesh, tint) = SlotRegistry.ReadFace(facePlugin, src["objectId"]!.ToString());
-                if (likeness > 0 && mesh != null) (mesh, likenessResult) = await FamilyFace(mesh, refId, likeness, spawned);
+                if (likeness > 0 && mesh != null) (mesh, likenessResult) = await FamilyFace(mesh, refId, likeness, spawned, elder: ageChoice == "old");
             }
             var known = SlotRegistry.KnownToTheGame(objectId);
             var problem = SlotRegistry.WriteFace(objectId, mesh, tint, out var files);
@@ -402,6 +426,9 @@ public partial class CharacterTools
         return new
         {
             spawned = DeserializeResponse(spawned),
+            age = string.IsNullOrWhiteSpace(template)
+                ? new { asked = ageChoice, template = spawned?["templateName"]?.ToString(), templateLooks = spawned?["templateLooks"]?.DeepClone() }
+                : null,
             face = faceResult,
             voice = voiceResult,
             family = familyResult,
@@ -423,8 +450,25 @@ public partial class CharacterTools
         };
     }
 
-    /// <summary>FEAT-304: the relative's face file with part of the player's features, and the player's hair colour on the character.</summary>
-    private async Task<(byte[] Mesh, object Result)> FamilyFace(byte[] mesh, string refId, float amount, JsonNode spawned)
+    /// <summary>
+    /// FEAT-313: templates already used by this player's characters in slots (all slots when the player character isn't known), so a new
+    /// relative gets another face.
+    /// </summary>
+    private async Task<List<string>> UsedTemplates()
+    {
+        string? cid = null;
+        try { cid = (await _pipe.SendRequestAsync("get_appearance"))?["characterId"]?.ToString(); }
+        catch (McpException) { }
+        return SlotRegistry.Load().Select(kv => kv.Value as JsonObject).OfType<JsonObject>()
+            .Where(e => string.IsNullOrEmpty(cid) || CharacterIds.Same(e["characterId"]?.ToString(), cid))
+            .Select(e => e["template"]?.ToString()).OfType<string>().Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>
+    /// FEAT-304: the relative's face file with part of the player's features, and the player's hair colour on the character. FEAT-313: an
+    /// elder keeps grey hair instead (the template's when it is grey, else a grey).
+    /// </summary>
+    private async Task<(byte[] Mesh, object Result)> FamilyFace(byte[] mesh, string refId, float amount, JsonNode spawned, bool elder = false)
     {
         const string export = "SkyLink_FamilyHead";
         try
@@ -444,7 +488,10 @@ public partial class CharacterTools
             var blend = FaceBlend.Blend(mesh, playerHead.mesh, plain,
                 part => Model(theirs, h => string.Equals(h["editorId"]?.ToString(), part, StringComparison.OrdinalIgnoreCase)) is string m ? MeshFiles.Read(m) : null, amount);
             string? hair = null;
-            if (player?["hairColor"]?.ToString() is { Length: 7 } colour)
+            var templateHair = spawned["faceData"]?["hairColor"]?.ToString();
+            var wanted = !elder ? player?["hairColor"]?.ToString() : FamilyAges.IsGrey(templateHair) ? null : FamilyAges.ElderGrey;
+            if (elder && wanted == null) hair = templateHair;   // the template's grey, already in its face file
+            if (wanted is { Length: 7 } colour)
             {
                 var set = await _pipe.SendRequestAsync("set_face_data", new JsonObject { ["refId"] = refId, ["hairColor"] = colour });
                 if (set?["hairColor"]?.ToString() is string now) { hair = now; if (spawned["faceData"] is JsonObject fd) fd["hairColor"] = now; }
@@ -454,7 +501,7 @@ public partial class CharacterTools
                 bytes = FaceBlend.HairColour(bytes, Convert.ToByte(hair[1..3], 16), Convert.ToByte(hair[3..5], 16), Convert.ToByte(hair[5..7], 16));
             return (bytes, new
             {
-                amount, hairColor = hair, headVertices = blend.HeadVertices, averageMove = Math.Round(blend.AverageMove, 3), largestMove = Math.Round(blend.LargestMove, 2),
+                amount, hairColor = hair, hairFrom = elder ? "grey (an elder), not the player's" : "the player's", headVertices = blend.HeadVertices, averageMove = Math.Round(blend.AverageMove, 3), largestMove = Math.Round(blend.LargestMove, 2),
                 ownFeaturesReduced = blend.OwnFeaturesReduced,
             });
         }
@@ -627,7 +674,21 @@ public partial class CharacterTools
         "Daughter, Cousin, step and in-law roles and more). role 'none' takes the character out. Any race, adults only; only roles that aren't kin by blood (step-siblings) can be married.")]
     public async Task<object> SetFamilyRole(string? refId = null, string? role = null)
     {
-        if (string.IsNullOrWhiteSpace(role) || string.IsNullOrWhiteSpace(refId)) return DeserializeResponse(await _pipe.SendRequestAsync("family_roles"));
+        if (string.IsNullOrWhiteSpace(role) || string.IsNullOrWhiteSpace(refId))
+        {
+            // FEAT-313: each role with the age and family look SpawnNpc gives it unless told otherwise.
+            var roles = await _pipe.SendRequestAsync("family_roles");
+            foreach (var r in roles?["roles"] as JsonArray ?? [])
+                if (r is JsonObject o && o["role"]?.ToString() is string title)
+                {
+                    o["age"] = FamilyAges.AgeFor(title);
+                    o["resemblance"] = FamilyAges.ResemblanceFor(title);
+                }
+            if (roles is JsonObject listed)
+                listed["note"] = "age and resemblance are what SpawnNpc uses for a new relative in that role unless given (age null: the player's own generation). " +
+                                "An existing character keeps the look it was made with.";
+            return DeserializeResponse(roles);
+        }
         var (ok, reply) = await SetFamily(refId.Trim(), role.Trim());
         if (ok && SlotRegistry.SlotForRef(refId.Trim()) is int slot && SlotRegistry.Load()[slot.ToString()] is JsonObject entry)
         {

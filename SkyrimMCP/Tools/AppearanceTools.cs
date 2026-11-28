@@ -8,7 +8,7 @@ namespace SkyrimMCP.Tools;
 /// Hair colour and skin tone with the game's own data, so they work without RaceMenu (FEAT-226).
 /// </summary>
 [McpServerToolType]
-public class AppearanceTools : ToolBase
+public partial class AppearanceTools : ToolBase
 {
     public AppearanceTools(IPipeClient pipe) : base(pipe) { }
 
@@ -121,11 +121,16 @@ public class AppearanceTools : ToolBase
         "On an NPC this changes the base record (every copy of that NPC) and is saved with the game. On an NPC with a pre-built " +
         "face (most named NPCs and followers) it is refused unless force=true: it can look right in the session, but after the " +
         "game is restarted the head is built from the changed record and the face breaks (seen in game). force=true with " +
-        "refresh=true is the repair: putting the NPC's original parts back. GetAppearance(refId) reads an NPC's current parts.")]
+        "refresh=true is the repair: putting the NPC's original parts back. GetAppearance(refId) reads an NPC's current parts. " +
+        "A character SkyLink made in a SkyLinkAI.esp slot (SpawnNpc) is different: SkyLink rebuilds its face file with the new part " +
+        "(hair with its hairline and physics, eyes, brows, beard, scars), changes the record and shows the new face, or refuses with the " +
+        "reason and changes nothing. The reply names the mod the part comes from.")]
     public async Task<object> SetHeadPart(string? part = null, string? type = null, int index = -1, string? refId = null, bool refresh = false,
         bool force = false)
     {
         if (await SafetyBlock("face", refId) is string gateReason) return new { error = gateReason };  // FEAT-260
+        // FEAT-310: a slot character's face file is SkyLink's, so it is rebuilt with the part instead of refused.
+        if (SlotCharacter(refId) is { } slot) return await ChangeSlotHeadPart(refId!, slot.Slot, slot.Entry, part, type, index, remove: false);
         if (!force && await PrebuiltFace(refId) is string blocked) return new { error = blocked };
         var parms = new JsonObject { ["index"] = index, ["refresh"] = refresh };
         if (!string.IsNullOrEmpty(part)) parms["part"] = part;
@@ -141,11 +146,13 @@ public class AppearanceTools : ToolBase
         "part: the FormID or editor ID of the part (GetAppearance lists the current ones), or type for the current part of that type " +
         "(misc needs part, since several can be worn). The face and eyes can't be removed, only replaced. " +
         "The part stays visible until the 3D is rebuilt: refresh=true does it now, or save and load. " +
-        "Reports the removed part so SetHeadPart can put it back. Refused on an NPC with a pre-built face unless force=true (see SetHeadPart).")]
+        "Reports the removed part so SetHeadPart can put it back. Refused on an NPC with a pre-built face unless force=true (see SetHeadPart); " +
+        "on a character in a SkyLinkAI.esp slot SkyLink rebuilds its face file without the part.")]
     public async Task<object> RemoveHeadPart(string? part = null, string? type = null, string? refId = null, bool refresh = false,
         bool force = false)
     {
         if (await SafetyBlock("face", refId) is string gateReason) return new { error = gateReason };  // FEAT-260
+        if (SlotCharacter(refId) is { } slot) return await ChangeSlotHeadPart(refId!, slot.Slot, slot.Entry, part, type, -1, remove: true);   // FEAT-310
         if (!force && await PrebuiltFace(refId) is string blocked) return new { error = blocked };
         var parms = new JsonObject { ["refresh"] = refresh };
         if (!string.IsNullOrEmpty(part)) parms["part"] = part;

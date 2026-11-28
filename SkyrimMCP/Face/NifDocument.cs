@@ -79,9 +79,33 @@ public sealed class NifDocument
         return s.ToArray();
     }
 
+    /// <summary>FEAT-310: a document with this one's header and no blocks or strings, to copy blocks into (one root: block 0).</summary>
+    public NifDocument EmptyLike() => new()
+    {
+        _head = _head, _exportInfo = _exportInfo, _bsVersion = _bsVersion, _groups = BitConverter.GetBytes(0),
+        _footer = [.. BitConverter.GetBytes(1), .. BitConverter.GetBytes(0)],
+    };
+
     public int Add(ushort type, byte[] bytes) { BlockTypes.Add(type); Blocks.Add(bytes); return Blocks.Count - 1; }
 
     public int AddString(string s) { Strings.Add(s); return Strings.Count - 1; }
+
+    /// <summary>The index of a string already in the table, else a new entry.</summary>
+    public int StringIndex(string s)
+    {
+        var i = Strings.IndexOf(s);
+        return i >= 0 ? i : AddString(s);
+    }
+
+    /// <summary>The file's root blocks (normally one: block 0).</summary>
+    public List<int> Roots()
+    {
+        var list = new List<int>();
+        if (_footer.Length < 4) return list;
+        var n = BitConverter.ToInt32(_footer, 0);
+        for (var k = 0; k < n && 4 + 4 * k + 4 <= _footer.Length; k++) list.Add(BitConverter.ToInt32(_footer, 4 + 4 * k));
+        return list;
+    }
 
     public int Int(int block, int offset) => BitConverter.ToInt32(Blocks[block], offset);
     public void SetInt(int block, int offset, int value) => BitConverter.GetBytes(value).CopyTo(Blocks[block], offset);
@@ -92,7 +116,9 @@ public sealed class NifDocument
     // NiObjectNET: name, extra data list, controller. NiAVObject: flags, translation, rotation, scale, collision.
     private int FlagsAt(int block) => 8 + 4 * Int(block, 4) + 4;
     public int TranslationAt(int block) => FlagsAt(block) + 4;
-    private int AfterAvObject(int block) => TranslationAt(block) + 12 + 36 + 4 + 4;
+    public int ControllerAt(int block) => 8 + 4 * Int(block, 4);
+    public int CollisionAt(int block) => AfterAvObject(block) - 4;
+    public int AfterAvObject(int block) => TranslationAt(block) + 12 + 36 + 4 + 4;
 
     /// <summary>The blocks in a node's or shape's extra data list.</summary>
     public IEnumerable<int> ExtraData(int block)
@@ -142,6 +168,37 @@ public sealed class NifDocument
             if (Int(node, at + 4 + 4 * k) == before) { end = at + 4 + 4 * k; break; }
         var b = Blocks[node];
         Blocks[node] = [.. b[..at], .. BitConverter.GetBytes(count + 1), .. b[(at + 4)..end], .. BitConverter.GetBytes(child), .. b[end..]];
+    }
+
+    /// <summary>Takes a child out of a node's list (the block itself stays, unreferenced). False when it wasn't a child.</summary>
+    public bool RemoveChild(int node, int child)
+    {
+        var at = AfterAvObject(node);
+        var count = Int(node, at);
+        for (var k = 0; k < count; k++)
+        {
+            if (Int(node, at + 4 + 4 * k) != child) continue;
+            var b = Blocks[node];
+            var slot = at + 4 + 4 * k;
+            Blocks[node] = [.. b[..at], .. BitConverter.GetBytes(count - 1), .. b[(at + 4)..slot], .. b[(slot + 4)..]];
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>Takes one entry out of a block's extra data list.</summary>
+    public bool RemoveExtraData(int block, int data)
+    {
+        var count = Int(block, 4);
+        for (var k = 0; k < count; k++)
+        {
+            if (Int(block, 8 + 4 * k) != data) continue;
+            var b = Blocks[block];
+            var slot = 8 + 4 * k;
+            Blocks[block] = [.. b[..4], .. BitConverter.GetBytes(count - 1), .. b[8..slot], .. b[(slot + 4)..]];
+            return true;
+        }
+        return false;
     }
 
     public (float[] Translation, float[] Rotation) Transform(int block)

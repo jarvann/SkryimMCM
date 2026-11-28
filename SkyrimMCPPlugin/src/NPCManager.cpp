@@ -734,9 +734,8 @@ namespace SkyrimMCP::NPCManager {
         // The slots of that race and sex first. A race without its own (vampires, modded races) uses its parent race's or a Nord's,
         // with the original race set on the slot (ReapplySlots).
         // prefer: slots whose face files the game listed at start (FEAT-305), taken first so a new face shows at once.
-        RE::TESNPC* FreeSlot(RE::TESRace* race, bool female, int& index, const std::vector<int>& avoid, const std::vector<int>& prefer) {
-            auto* data = RE::TESDataHandler::GetSingleton();
-            if (!data) return nullptr;
+        // The first slot of the block a character of this race and sex goes in (its race's, its parent race's, else a Nord's).
+        int SlotBlockStart(RE::TESRace* race, bool female) {
             auto block = [](const RE::TESRace* r) {
                 for (int k = 0; r && k < kSlotRaceCount; ++k)
                     if (kSlotRaces[k].id == r->GetFormID()) return k;
@@ -745,7 +744,13 @@ namespace SkyrimMCP::NPCManager {
             int raceBlock = block(race);
             if (raceBlock < 0 && race) raceBlock = block(race->armorParentRace);
             if (raceBlock < 0) raceBlock = 1;
-            const int first = raceBlock * 2 * kSlotsPerSex + (female ? 0 : kSlotsPerSex);
+            return raceBlock * 2 * kSlotsPerSex + (female ? 0 : kSlotsPerSex);
+        }
+
+        RE::TESNPC* FreeSlot(RE::TESRace* race, bool female, int& index, const std::vector<int>& avoid, const std::vector<int>& prefer) {
+            auto* data = RE::TESDataHandler::GetSingleton();
+            if (!data) return nullptr;
+            const int first = SlotBlockStart(race, female);
             auto listed = [](const std::vector<int>& list, int i) { return std::find(list.begin(), list.end(), i) != list.end(); };
             for (const bool preferredOnly : { true, false }) {
                 // BUG-112: with nothing preferred (no stand-ins known yet, a fresh install's first session) only the second pass runs.
@@ -781,16 +786,80 @@ namespace SkyrimMCP::NPCManager {
             return false;
         }
 
+        // FEAT-313: how old an NPC looks, from what its face is made of: the complexion (its head texture set's detail map: the
+        // game's _Age40 and _Age50 wrinkles), an elder's hair or brows (HairMaleElder*, HairFemaleElder*), and grey or white hair.
+        struct AgeLook {
+            int detailAge = 0;
+            bool elderHair = false;
+            bool greyHair = false;
+            int Oldness() const { return (detailAge >= 50 ? 2 : detailAge >= 40 ? 1 : 0) + (elderHair ? 2 : 0) + (greyHair ? 1 : 0); }
+        };
+        AgeLook LooksAged(RE::TESNPC* npc) {
+            AgeLook look;
+            auto lower = [](const char* text) {
+                std::string t(text ? text : "");
+                std::transform(t.begin(), t.end(), t.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                return t;
+            };
+            if (auto* head = npc ? npc->headRelatedData : nullptr) {
+                if (auto* set = head->faceDetails) {
+                    for (auto& texture : set->textures) {
+                        const auto name = lower(texture.textureName.c_str());
+                        if (const auto at = name.find("_age"); at != std::string::npos) {
+                            int age = 0;
+                            for (size_t k = at + 4; k < name.size() && std::isdigit(static_cast<unsigned char>(name[k])); ++k) age = age * 10 + (name[k] - '0');
+                            look.detailAge = std::max(look.detailAge, age);
+                        }
+                        if (name.find("elder") != std::string::npos) look.detailAge = std::max(look.detailAge, 50);
+                    }
+                }
+                if (auto* hair = head->hairColor) {
+                    const auto& c = hair->color;
+                    const int hi = std::max({ int(c.red), int(c.green), int(c.blue) });
+                    const int lo = std::min({ int(c.red), int(c.green), int(c.blue) });
+                    look.greyHair = hi - lo < 22 && hi > 75;
+                }
+            }
+            using Type = RE::BGSHeadPart::HeadPartType;
+            for (int i = 0; npc && npc->headParts && i < npc->numHeadParts; ++i) {
+                auto* part = npc->headParts[i];
+                if (!part) continue;
+                const auto t = part->type.get();
+                if (t != Type::kHair && t != Type::kFacialHair && t != Type::kEyebrows) continue;
+                // "Elder" or "Old" as a word part of the editor ID ("HairFemaleElder03", "BrowsOld"), not inside one ("Golden").
+                const std::string id = part->GetFormEditorID() ? part->GetFormEditorID() : "";
+                const auto word = [&](std::string_view w) {
+                    for (auto at = id.find(w); at != std::string::npos; at = id.find(w, at + 1))
+                        if (at + w.size() >= id.size() || !std::islower(static_cast<unsigned char>(id[at + w.size()]))) return true;
+                    return false;
+                };
+                if (word("Elder") || word("Old") || lower(part->GetModel()).find("elder") != std::string::npos) look.elderHair = true;
+            }
+            return look;
+        }
+
+        json DescribeLook(const AgeLook& look) {
+            json signs = json::array();
+            if (look.detailAge > 0) signs.push_back(std::format("complexion of age {}", look.detailAge));
+            if (look.elderHair) signs.push_back("an elder's hair");
+            if (look.greyHair) signs.push_back("grey hair");
+            const int o = look.Oldness();
+            return {{"looks", o >= 3 ? "old" : o >= 1 ? "middle-aged" : "young"}, {"signs", signs}};
+        }
+
         // A plain NPC of this race and sex to copy: not the player, not built from a template (its look and stats would come
         // from somewhere else), preferring one that isn't unique.
         // (2026-11-22: the first version took the first match in the form list, which for a Nord man was the Headless Horseman.)
-        RE::TESNPC* FindTemplate(RE::TESRace* race, bool female) {
+        // FEAT-313: age ("young", "adult", "old" or empty) prefers templates that look it; avoid holds templates other characters were
+        // made from (Roggvir and Roggvir Jr came out with one face); seed varies the choice between equally good templates.
+        RE::TESNPC* FindTemplate(RE::TESRace* race, bool female, const std::string& age = {}, const std::vector<RE::FormID>& avoid = {},
+                                 std::uint32_t seed = 0) {
             auto* data = RE::TESDataHandler::GetSingleton();
             if (!data || !race) return nullptr;
             constexpr RE::FormID kCitizenClass = 0x0001326B;
             using Flag = RE::ACTOR_BASE_DATA::Flag;
             RE::TESNPC* best = nullptr;
-            int bestScore = -100;
+            double bestScore = -1000.0;
             for (auto* npc : data->GetFormArray<RE::TESNPC>()) {
                 if (!npc || npc->GetFormID() == 0x7 || npc->race != race) continue;
                 if ((npc->GetSex() == RE::SEX::kFemale) != female) continue;
@@ -811,8 +880,17 @@ namespace SkyrimMCP::NPCManager {
                 if (npc->defaultOutfit) score += 1;
                 if (!flags.any(Flag::kEssential, Flag::kProtected)) score += 1;
                 if (npc->GetAggressionLevel() >= RE::ACTOR_AGGRESSION::kVeryAggressive) score -= 8;  // someone's enemy: the last choice
-                if (score > bestScore) {
-                    bestScore = score;
+                const auto look = LooksAged(npc);
+                const int oldness = look.Oldness();
+                if (age == "old") score += oldness >= 2 ? 3 * oldness : oldness == 1 ? 1 : -6;
+                else if (age == "adult") score += oldness >= 3 ? -5 : look.detailAge >= 40 ? 1 : 0;
+                else if (age == "young") score -= 3 * oldness;
+                else if (oldness >= 3) score -= 3;                             // not asked: the player's own generation is likelier
+                if (std::find(avoid.begin(), avoid.end(), id) != avoid.end()) score -= 6;
+                // Between templates as good as each other, a different one each time.
+                const double jitter = seed ? static_cast<double>(((id * 2654435761u) ^ seed) % 1000u) / 500.0 : 0.0;
+                if (score + jitter > bestScore) {
+                    bestScore = score + jitter;
                     best = npc;
                 }
             }
@@ -934,6 +1012,34 @@ namespace SkyrimMCP::NPCManager {
         }
     }
 
+    namespace {
+        // FEAT-310: gives the record exactly these head parts (extra parts come with them when the head is built). Parts it shouldn't
+        // have are taken out in place: the game owns the array and frees it whole. True when anything changed.
+        bool SetHeadParts(RE::TESNPC* npc, const std::vector<RE::BGSHeadPart*>& wanted) {
+            bool changed = false;
+            for (std::int8_t i = 0; npc->headParts && i < npc->numHeadParts;) {
+                if (auto* part = npc->headParts[i]; part && std::find(wanted.begin(), wanted.end(), part) != wanted.end()) {
+                    ++i;
+                    continue;
+                }
+                for (std::int8_t k = i; k + 1 < npc->numHeadParts; ++k) npc->headParts[k] = npc->headParts[k + 1];
+                npc->headParts[npc->numHeadParts - 1] = nullptr;
+                --npc->numHeadParts;
+                changed = true;
+            }
+            for (auto* part : wanted) {
+                bool has = false;
+                for (std::int8_t i = 0; npc->headParts && i < npc->numHeadParts; ++i) has = has || npc->headParts[i] == part;
+                if (!has) {
+                    npc->ChangeHeadPart(part);
+                    changed = true;
+                }
+            }
+            if (changed) npc->AddChange(RE::TESNPC::ChangeFlags::kFace);
+            return changed;
+        }
+    }
+
     json SetNpcVoice(const std::string& refId, const std::string& voice) {
         RE::TESForm* form = nullptr;
         try { form = RE::TESForm::LookupByID(Helpers::ParseFormId(refId)); } catch (...) {}
@@ -998,10 +1104,25 @@ namespace SkyrimMCP::NPCManager {
                     }
                 }
             }
-            json slotReport = {{"slot", slot}, {"used", used}, {"changed", changed}, {"colours", colours}};
+            // FEAT-310: once SkyLink changed a slot character's head parts it keeps them here, because the face file now has the new ones:
+            // a save from before the change still has the old parts, and the game would refuse the face file (a head without skin).
+            // A part whose mod is gone leaves the record as it is.
+            bool parts = false;
+            json missingParts = json::array();
+            if (used && entry.contains("headParts") && entry["headParts"].is_array() && !entry["headParts"].empty()) {
+                std::vector<RE::BGSHeadPart*> wanted;
+                for (const auto& id : entry["headParts"]) {
+                    auto* f = id.is_string() ? FromStableId(id.get<std::string>()) : nullptr;
+                    if (auto* part = f ? f->As<RE::BGSHeadPart>() : nullptr) wanted.push_back(part);
+                    else missingParts.push_back(id);
+                }
+                if (missingParts.empty() && SetHeadParts(npc, wanted)) parts = changed = true;
+            }
+            json slotResult = {{"slot", slot}, {"used", used}, {"changed", changed}, {"colours", colours}, {"headParts", parts}};
+            if (!missingParts.empty()) slotResult["missingHeadParts"] = missingParts;
             // FEAT-295: the character's routine (packages, their hours and its places), which saves don't keep for sure.
-            if (used) if (auto behaviour = BehaviourManager::Reapply(entry, npc); !behaviour.is_null()) slotReport["behaviour"] = behaviour;
-            result["slots"].push_back(slotReport);
+            if (used) if (auto behaviour = BehaviourManager::Reapply(entry, npc); !behaviour.is_null()) slotResult["behaviour"] = behaviour;
+            result["slots"].push_back(slotResult);
             if ((changed || colours) && used && entry.contains("refId") && entry["refId"].is_string()) {
                 RE::TESForm* r = nullptr;
                 try { r = RE::TESForm::LookupByID(Helpers::ParseFormId(entry["refId"].get<std::string>())); } catch (...) {}
@@ -1553,7 +1674,15 @@ namespace SkyrimMCP::NPCManager {
 
         RE::TESNPC* tmpl = asked;
         if (!tmpl) {
-            tmpl = FindTemplate(race, female);
+            // FEAT-313: an age, the templates other characters were made from, and a seed for variety.
+            std::vector<RE::FormID> avoidTemplates;
+            if (params.contains("avoidTemplates") && params["avoidTemplates"].is_array()) {
+                for (const auto& a : params["avoidTemplates"]) {
+                    if (!a.is_string()) continue;
+                    try { avoidTemplates.push_back(Helpers::ParseFormId(a.get<std::string>())); } catch (...) {}
+                }
+            }
+            tmpl = FindTemplate(race, female, params.value("age", std::string()), avoidTemplates, params.value("seed", 0u));
             if (!tmpl) return {{"error", std::format("No NPC of race {:08X} ({}) to copy from", race->GetFormID(), female ? "female" : "male")}};
         }
 
@@ -1569,8 +1698,11 @@ namespace SkyrimMCP::NPCManager {
         // BUG-115: a preview's base isn't saved, so a save holding one (even removed, while its cell stays loaded) loads a character
         // with a dangling base; Locational Encounter Zones read it and the load crashed (Steam, 2026-11-24). Only when asked for.
         if (!npc && !params.value("allowPreview", false)) {
+            // The block's slot numbers go in the message (only the message reaches the server): it lists who holds them.
+            const int first = SlotBlockStart(race, female);
             return {{"error", SlotPluginLoaded()
-                ? "Every slot of that race and sex in SkyLinkAI.esp is in use: free one (ListNpcSlots, RemoveSpawnedNpc) or ask for a preview."
+                ? std::format("Every slot of that race and sex in SkyLinkAI.esp is in use (slots {}-{}: {} {}): free one (ListNpcSlots, RemoveSpawnedNpc) or ask for a preview.",
+                              first, first + kSlotsPerSex - 1, kSlotRaces[first / (2 * kSlotsPerSex)].name, female ? "women" : "men")
                 : "SkyLinkAI.esp (the NPC slots) isn't in the load order, so the character can't be kept by saves."},
                     {"slotPluginLoaded", SlotPluginLoaded()}};
         }
@@ -1649,6 +1781,7 @@ namespace SkyrimMCP::NPCManager {
             {"female", female},
             {"template", std::format("{:08X}", tmpl->GetFormID())},
             {"templateName", tmpl->GetName()},
+            {"templateLooks", DescribeLook(LooksAged(tmpl))},
             {"face", face},
             {"templateSharedHeadData", sharedHead},
             {"runtimeForm", (npc->GetFormID() >> 24) == 0xFF},
