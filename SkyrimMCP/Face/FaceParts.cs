@@ -96,22 +96,28 @@ public static class FaceParts
         }
 
         // 3. Physics markers no part uses any more ("HDT Skinned Mesh Physics Object" on the root): FSMP would build the old hair's physics.
+        //    Only when every remaining part's mesh could be read: a marker of a part whose mesh wasn't found stays.
+        var allRead = final.All(p => Mesh(p.Model) != null);
         var markers = final.Select(p => Mesh(p.Model)).OfType<NifDocument>()
             .SelectMany(d => Enumerable.Range(0, d.Blocks.Count).Select(d.StringExtraData).OfType<(string Name, string Text)>())
             .Where(m => m.Name.StartsWith("HDT", StringComparison.OrdinalIgnoreCase)).ToHashSet();
         var root = nif.Roots()[0];
         foreach (var data in nif.ExtraData(root).ToList())
-            if (nif.StringExtraData(data) is { } m && m.Name.StartsWith("HDT", StringComparison.OrdinalIgnoreCase) && !markers.Contains(m))
+            if (allRead && nif.StringExtraData(data) is { } m && m.Name.StartsWith("HDT", StringComparison.OrdinalIgnoreCase) && !markers.Contains(m))
             {
                 nif.RemoveExtraData(root, data);
                 notes.Add($"removed the physics settings {m.Text} (no part uses them now)");
             }
 
-        // 4. Bones only the old parts used (physics chains): the root's nodes no skin points at, apart from the skeleton's.
+        // 4. Bones only the old parts used (physics chains): the root's nodes no skin points at and no remaining part's mesh has, apart
+        //    from the skeleton's. A hair's fixed anchor bone stays (no vertex uses it, but its mesh has it: BUG-109).
         var used = Enumerable.Range(0, nif.Blocks.Count).Where(b => StandInTypes.Contains(nif.TypeOf(b)) && Reachable(nif, faceNode, b))
             .SelectMany(s => Enumerable.Range(0, nif.Int(s, 12)).Select(k => nif.Int(s, 16 + 4 * k))).ToHashSet();
+        var meshBones = final.Select(p => Mesh(p.Model)).OfType<NifDocument>()
+            .SelectMany(d => Enumerable.Range(0, d.Blocks.Count).Where(d.IsNode).Select(d.Name)).ToHashSet(StringComparer.Ordinal);
         foreach (var child in nif.Children(root).ToList())
-            if (child != faceNode && nif.IsNode(child) && !used.Contains(child) && !nif.Name(child).StartsWith("NPC ", StringComparison.Ordinal) && !nif.Children(child).Any())
+            if (allRead && child != faceNode && nif.IsNode(child) && !used.Contains(child) && !meshBones.Contains(nif.Name(child)) &&
+                !nif.Name(child).StartsWith("NPC ", StringComparison.Ordinal) && !nif.Children(child).Any())
                 nif.RemoveChild(root, child);
 
         // 5. Written again with only what's still used, then the repairs every slot face gets (stand-ins, physics bones and markers).
@@ -268,7 +274,7 @@ public static class FaceParts
             FaceBlend.Write(nif, shape, moved);
             return $"took {follow.OldEditorId}'s place exactly (same vertices), largest move {moved.Zip(plain, (a, b) => (a - b).Length()).Max():0.##}";
         }
-        if (facePlain == null || sculpt == null) return "kept as its mesh has it (the face's own head mesh wasn't found to compare with)";
+        if (facePlain == null || sculpt == null) return "kept as its mesh has it (the plain mesh of the face part wasn't found, or has other vertices than the face file's head, so the sculpt can't be read)";
         var shift = plain.Select(p => FaceBlend.Interpolate(p, facePlain, sculpt, 1.5f, 9f)).ToArray();
         if (shift.Any(v => !float.IsFinite(v.X + v.Y + v.Z))) return "kept as its mesh has it (the fit gave impossible positions)";
         FaceBlend.Write(nif, shape, plain.Zip(shift, (p, d) => p + d).ToArray());

@@ -5,7 +5,8 @@ namespace SkyrimMCP.Face;
 /// <summary>
 /// FEAT-310: a check of the face file tools that runs without the game (from WSL too):
 ///   dotnet SkyrimMCP.dll --face-check FACE.nif [--meshes DIR] [--face-model MODEL] [--hair #RRGGBB] [--out FILE]
-///       [--swap OLD_EDITOR_ID NEW_EDITOR_ID NEW_MODEL TYPE [--old-model MODEL] [--extra EDITOR_ID MODEL]... [--textures T0;T1;...]]
+///       [--swap OLD_EDITOR_ID NEW_EDITOR_ID NEW_MODEL TYPE [--old-model MODEL] [--extra EDITOR_ID MODEL]... [--remove EDITOR_ID]...
+///        [--model EDITOR_ID MODEL]... [--textures T0;T1;...]]
 /// It reads the face file and writes it back (must be byte for byte), writes it again with only the blocks in use (CompactCheck), runs
 /// SkyLink's structure checks, and with --swap replaces one head part (and gives the new one its extra parts) the way SetHeadPart does
 /// on a slot character, then checks the result. MODEL paths are relative to meshes\ and are found under DIR\meshes (case ignored), as
@@ -65,8 +66,11 @@ public static class FaceCheck
                     if (args[i] == "--extra") extras.Add(new FaceParts.Part(args[i + 1], args[i + 2], type, null, true));
                 var faceModel = Option("--face-model");
                 var headName = FaceBlend.Head(nif, out var head) != null ? nif.Name(head) : null;
+                // --model EDITOR_ID MODEL: an existing part's mesh (without it the old parts' physics markers and bones are left alone).
+                var models = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                for (var i = 0; i < args.Length - 2; i++) if (args[i] == "--model") models[args[i + 1]] = args[i + 2];
                 var final = FaceParts.ShapeNames(nif).Where(n => !n.Equals(oldId, StringComparison.OrdinalIgnoreCase))
-                    .Select(n => new FaceParts.Part(n, n == headName ? faceModel : null, n == headName ? "face" : "other", null, false))
+                    .Select(n => new FaceParts.Part(n, n == headName ? faceModel : models.GetValueOrDefault(n), n == headName ? "face" : "other", null, false))
                     .Append(new FaceParts.Part(newId, newModel, type, textures, false)).Concat(extras).ToList();
                 // The old part's extras go too: those not wanted any more are the ones the check names with --remove.
                 for (var i = 0; i < args.Length - 1; i++)
