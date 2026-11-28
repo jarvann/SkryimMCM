@@ -124,7 +124,8 @@ public partial class AppearanceTools : ToolBase
         "refresh=true is the repair: putting the NPC's original parts back. GetAppearance(refId) reads an NPC's current parts. " +
         "A character SkyLink made in a SkyLinkAI.esp slot (SpawnNpc) is different: SkyLink rebuilds its face file with the new part " +
         "(hair with its hairline and physics, eyes, brows, beard, scars), changes the record and shows the new face, or refuses with the " +
-        "reason and changes nothing. The reply names the mod the part comes from.")]
+        "reason and changes nothing. The reply names the mod the part comes from. Asked for a part it already has, SkyLink copies " +
+        "that part's shapes into the face file again (the repair for a hair that came out wrong).")]
     public async Task<object> SetHeadPart(string? part = null, string? type = null, int index = -1, string? refId = null, bool refresh = false,
         bool force = false)
     {

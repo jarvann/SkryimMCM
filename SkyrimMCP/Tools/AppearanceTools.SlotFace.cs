@@ -36,8 +36,16 @@ public partial class AppearanceTools
         // The registry is shared by every save: in another save the same reference ID can be someone else.
         if (!string.Equals(plan?["baseId"]?.ToString(), entry["baseId"]?.ToString(), StringComparison.OrdinalIgnoreCase))
             return new { error = $"{refId} isn't {entry["name"]} (slot {slot}) in this save, so SkyLink won't touch that slot's face file. Nothing was changed." };
-        if (plan?["unchanged"]?.GetValue<bool>() == true)
-            return new { unchanged = true, part = plan["part"]?.DeepClone(), note = $"{name} already has it." };
+        // SMP-310: asked for a part the character already has, its shapes are copied again from its meshes: the repair for a face file
+        // an earlier build got wrong. The record doesn't change.
+        var repair = plan?["unchanged"]?.GetValue<bool>() == true;
+        var recopy = new List<string>();
+        void Collect(JsonObject? p)
+        {
+            if (p?["editorId"]?.ToString() is { Length: > 0 } id) recopy.Add(id);
+            foreach (var e in (p?["extraParts"] as JsonArray ?? []).OfType<JsonObject>()) Collect(e);
+        }
+        if (repair) Collect(plan?["part"] as JsonObject);
 
         var objectId = entry["objectId"]?.ToString() ?? SlotRegistry.SlotObjectId(slot);
         if (SlotRegistry.FaceFiles(objectId) is not { } files) return new { error = "The game's Data folder wasn't found, so the face file can't be rebuilt. Nothing was changed." };
@@ -72,7 +80,7 @@ public partial class AppearanceTools
         var hair = entry["faceData"]?["hairColor"]?.ToString();
 
         FaceParts.Outcome outcome;
-        try { outcome = await Task.Run(() => FaceParts.Rebuild(face, final, follows, hair, MeshFiles.Read)); }
+        try { outcome = await Task.Run(() => FaceParts.Rebuild(face, final, follows, hair, MeshFiles.Read, recopy)); }
         catch (FacePartException ex)
         {
             return new
@@ -84,14 +92,17 @@ public partial class AppearanceTools
 
         // The record (and the loaded head) only now; then the file. If the file can't be written, the record goes back.
         var previous = remove ? plan?["removes"] : plan?["replaces"];
-        try
+        if (!repair)
         {
-            var set = new JsonObject { ["refId"] = refId, ["refresh"] = false };
-            if (remove) set["part"] = plan!["removes"]!["formId"]!.ToString();
-            else set["part"] = plan!["part"]!["formId"]!.ToString();
-            await _pipe.SendRequestAsync(remove ? "remove_head_part" : "set_head_part", set);
+            try
+            {
+                var set = new JsonObject { ["refId"] = refId, ["refresh"] = false };
+                if (remove) set["part"] = plan!["removes"]!["formId"]!.ToString();
+                else set["part"] = plan!["part"]!["formId"]!.ToString();
+                await _pipe.SendRequestAsync(remove ? "remove_head_part" : "set_head_part", set);
+            }
+            catch (McpException ex) { return new { error = $"The head part couldn't be changed on {name}: {ex.Message}. The face file wasn't touched." }; }
         }
-        catch (McpException ex) { return new { error = $"The head part couldn't be changed on {name}: {ex.Message}. The face file wasn't touched." }; }
 
         var known = SlotRegistry.KnownToTheGame(objectId);
         if (SlotRegistry.WriteFaceMesh(objectId, outcome.Bytes, out var backup) is string writeProblem)
@@ -99,7 +110,8 @@ public partial class AppearanceTools
             string? undone = null;
             try
             {
-                if (remove || previous is JsonObject)
+                if (repair) { }   // the record wasn't changed
+                else if (remove || previous is JsonObject)
                     await _pipe.SendRequestAsync("set_head_part", new JsonObject { ["refId"] = refId, ["part"] = (remove ? plan!["removes"] : previous)!["formId"]!.ToString(), ["refresh"] = false });
                 else if (plan?["part"]?["formId"]?.ToString() is string added)
                     await _pipe.SendRequestAsync("remove_head_part", new JsonObject { ["refId"] = refId, ["part"] = added, ["refresh"] = false });
@@ -108,7 +120,7 @@ public partial class AppearanceTools
             return new
             {
                 error = $"{name}'s face file couldn't be written: {writeProblem}." + (undone == null
-                    ? " The head part was put back as it was."
+                    ? (repair ? " The face file is as it was." : " The head part was put back as it was.")
                     : $" Putting the head part back failed too ({undone}): give it back with SetHeadPart before saving, or the face breaks after a restart."),
             };
         }
@@ -142,6 +154,7 @@ public partial class AppearanceTools
         {
             character = name,
             slot,
+            rebuilt = repair ? $"{name} already had it: its shapes were copied again from its meshes (the repair for a face file an earlier build got wrong)." : null,
             removed = remove ? previous?.DeepClone() : null,
             part = newOne?.DeepClone(),
             previous = remove ? null : previous?.DeepClone(),

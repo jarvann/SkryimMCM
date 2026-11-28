@@ -31,14 +31,17 @@ fi
 if [[ ${#files[@]} -eq 0 ]]; then echo "No face files found (give some as arguments)." >&2; exit 2; fi
 
 status=0
+first=""
 for f in "${files[@]}"; do
     if out="$(dotnet "$dll" --face-check "$f")"; then result=passed; else result=FAILED; status=1; fi
     summary="$(printf '%s' "$out" | python3 -c 'import json,sys; d=json.load(sys.stdin); c=d.get("compact",{}); print(d.get("roundTrip"), "| compact:", c.get("same"), "| problems:", len(d.get("problems") or []) + len(c.get("problems") or []), d.get("error") or "")')"
     echo "$result  $(basename "$f")  $summary"
+    # The swaps below start from a face with plain hair (no physics parts yet).
+    if [[ -z "$first" ]] && ! printf '%s' "$out" | grep -q 'Virtual\|KSSMP'; then first="$f"; fi
 done
+first="${first:-${files[0]}}"
 
-# A hair swap and back on the first file, with vanilla meshes.
-first="${files[0]}"
+# A hair swap and back on the first such file, with vanilla meshes.
 meshes="$(mktemp -d)"
 trap 'rm -rf "$meshes"' EXIT
 bsa="$data/Skyrim - Meshes0.bsa"
@@ -65,5 +68,26 @@ if [[ -f "$bsa" ]]; then
     fi
 else
     echo "skipped  hair swap: $bsa not found"
+fi
+
+# SMP-310: KS Hairdos SMP Veneris (physics chain, VirtualHead/VirtualGround physics shapes, and a collision part whose record names
+# VirtualHairCollision_2_1.nif, which KS doesn't ship) put on the first file, then the same part copied again (the repair SetHeadPart
+# does when asked for a part the character has). Checked against the meshes: bones in the mesh's chain under the head, physics shapes
+# with their own vertices, the stand-in collapsed to one point.
+ks="KS Hairdo's\\HDT"
+if [[ -f "$data/meshes/KS Hairdo's/HDT/Veneris.nif" ]]; then
+    smp=(--meshes "$data" --swap SkyLinkNoHair KSSMP_Veneris "$ks\\Veneris.nif" hair --extra KSSMP_Veneris_HL "$ks\\VenerisHL.nif"
+         --extra VirtualHead "$ks\\VirtualHead.nif" --extra VirtualGround "$ks\\VirtualGround.nif"
+         --extra VirtualHairCollision_2 "$ks\\VirtualHairCollision_2_1.nif")
+    report='import json,sys; d=json.load(sys.stdin); s=d.get("swap") or {}; print(s.get("physics"), s.get("problems"), d.get("error") or "")'
+    if out="$(dotnet "$dll" --face-check "$first" --out "$meshes/smp.nif" "${smp[@]}")"; then result=passed; else result=FAILED; status=1; fi
+    echo "$result  SMP hair on $(basename "$first"): $(printf '%s' "$out" | python3 -c "$report")"
+    if [[ -f "$meshes/smp.nif" ]]; then
+        smp[3]=KSSMP_Veneris
+        if out="$(dotnet "$dll" --face-check "$meshes/smp.nif" --recopy "${smp[@]}")"; then result=passed; else result=FAILED; status=1; fi
+        echo "$result  SMP hair copied again: $(printf '%s' "$out" | python3 -c "$report")"
+    fi
+else
+    echo "skipped  SMP swap: KS Hairdos SMP's Veneris.nif isn't installed loose"
 fi
 exit $status

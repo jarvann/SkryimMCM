@@ -58,7 +58,10 @@ public static partial class HeadRepair
         // 2. An empty, invisible shape for each part the export left out.
         var present = shapes.Select(nif.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var faceNode = Enumerable.Range(0, nif.Blocks.Count).FirstOrDefault(i => nif.IsNode(i) && nif.Name(i) == "BSFaceGenNiNodeSkinned", -1);
-        var smallest = shapes.Where(s => nif.TypeOf(nif.Int(s, nif.SkinAt(s))) is "NiSkinInstance" or "BSDismemberSkinInstance").OrderBy(s => nif.Blocks[s].Length).FirstOrDefault(-1);
+        // SMP-310: copied from a part that is drawn (the mouth, eyes or brows), never from a physics shape: a stand-in copied from KS hair's
+        // VirtualGround was a second ground plane skinned to the skeleton's root.
+        var smallest = shapes.Where(s => nif.TypeOf(nif.Int(s, nif.SkinAt(s))) is "NiSkinInstance" or "BSDismemberSkinInstance")
+            .OrderBy(s => nif.Lighting(s) == null ? 1 : 0).ThenBy(s => nif.Blocks[s].Length).FirstOrDefault(-1);
         foreach (var (editorId, model) in models)
         {
             if (present.Contains(editorId)) continue;
@@ -147,6 +150,21 @@ public static partial class HeadRepair
         nif.SetInt(shape, nif.SkinAt(shape), skinCopy);
         nif.SetInt(shape, nif.ShaderAt(shape), -1);   // nothing to draw with: invisible
         nif.SetInt(shape, nif.AlphaAt(shape), -1);
+        // SMP-310: physics finds a stand-in by its name too (KS hair's VirtualHairCollision_2 is in the hair's physics settings), so it
+        // must not collide with anything: every vertex on one point, so its triangles have no area.
+        var partitionCopy = nif.Int(skinCopy, 4);
+        if (FaceBlend.Dynamic(nif, shape) is { } d)
+        {
+            var b = nif.Blocks[shape];
+            for (var v = 1; v < d.Count; v++) Buffer.BlockCopy(b, d.At, b, d.At + 16 * v, 12);
+        }
+        if (partitionCopy >= 0 && nif.TypeOf(partitionCopy) == "NiSkinPartition")
+        {
+            var p = nif.Blocks[partitionCopy];
+            var (size, stride) = (BitConverter.ToInt32(p, 4), BitConverter.ToInt32(p, 8));
+            if (stride >= 12 && 20 + size <= p.Length)
+                for (var v = 1; v < size / stride; v++) Buffer.BlockCopy(p, 20, p, 20 + stride * v, 12);
+        }
         nif.AddChild(faceNode, shape);
     }
 
