@@ -111,6 +111,7 @@ public class PlayerTools : ToolBase
             return new
             {
                 connected = true,
+                elevationMismatch = false,   // BUG-150: the connection went through, so both sides run with the same rights
                 message = stalled ?? "Connected to Skyrim via SKSE plugin",
                 stalled = stalled != null ? true : (bool?)null,
                 pluginVersion = info?["pluginVersion"]?.GetValue<string>(),
