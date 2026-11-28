@@ -65,7 +65,9 @@ Runs `claude -p` with `--output-format stream-json`, a bench-only MCP config (`-
 ### Gemini CLI
 
 Runs `gemini -p ... --output-format json --allowed-mcp-server-names skylink` in `.work/gemini`, whose `.gemini/settings.json`
-the bench writes for each task. Choice mode adds `--yolo` (the stub runs nothing).
+the bench writes for each task. In choice mode the stub server is trusted (its tools run without asking; it runs nothing),
+and Gemini CLI's own tools (shell, files, web) are excluded, so the model under test can't reach the computer. `--yolo` is
+never used.
 
 1. `npm install -g @google/gemini-cli`, then run `gemini` once to sign in.
 2. Trust the folder `scripts/model-bench/.work/gemini` when Gemini CLI asks (or in its trusted folders): an untrusted folder's
@@ -78,7 +80,9 @@ only the counts are recorded.
 ### Google Antigravity (agy)
 
 Runs `agy -p ... --output-format json` in `.work/antigravity`, with the stub in that workspace's `.agents/mcp_config.json`;
-choice mode adds `--dangerously-skip-permissions`. What's needed:
+permissions are left on by default, so Antigravity may stop to ask before a SkyLink call. `--agy-skip-permissions` (choice
+mode only) passes `--dangerously-skip-permissions`, which also lets the model run Antigravity's own shell and file tools
+unasked: use it only in a sandbox or VM. What's needed:
 
 1. `agy` on PATH, and signed in once in an interactive `agy` session (headless runs can't sign in).
 2. Trust the workspace `scripts/model-bench/.work/antigravity` if asked.

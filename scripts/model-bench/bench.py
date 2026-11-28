@@ -281,17 +281,25 @@ def run_claude(a, task, log_path):
             "exitCode": code, "stderr": err[-500:] if code else None}
 
 
+# Gemini CLI's own tools, kept out of bench runs so a model under test can only reach SkyLink's tools.
+GEMINI_BUILTIN_TOOLS = ["run_shell_command", "write_file", "replace", "read_file", "read_many_files", "list_directory", "glob",
+                        "search_file_content", "web_fetch", "google_web_search", "save_memory", "write_todos"]
+
+
 def run_gemini(a, task, log_path):
     cwd = workspace("gemini")
     os.makedirs(os.path.join(cwd, ".gemini"), exist_ok=True)
     entry = mcp_entry(a, task, log_path)
     entry["timeout"] = 600000
-    entry["trust"] = a.mode == "choice"   # the stub runs nothing; live calls still ask unless --yolo is passed
+    # Choice mode: the stub runs nothing, so its tools are trusted (no confirmation). Never --yolo: that would also approve the
+    # client's own shell and file tools for whatever the model under test asks. Those are left out of the run altogether.
+    entry["trust"] = a.mode == "choice"
+    settings = {"mcpServers": {"skylink": entry},
+                "excludeTools": GEMINI_BUILTIN_TOOLS,                 # older Gemini CLI settings
+                "tools": {"exclude": GEMINI_BUILTIN_TOOLS}}           # current settings schema
     with open(os.path.join(cwd, ".gemini", "settings.json"), "w", encoding="utf-8") as f:
-        json.dump({"mcpServers": {"skylink": entry}}, f, indent=1)
+        json.dump(settings, f, indent=1)
     cmd = ["gemini", "-p", task["prompt"], "--output-format", "json", "--allowed-mcp-server-names", "skylink"]
-    if a.mode == "choice":
-        cmd.append("--yolo")
     if a.model:
         cmd += ["-m", a.model]
     cmd += a.client_arg or []
@@ -324,7 +332,12 @@ def run_antigravity(a, task, log_path):
     with open(os.path.join(cwd, ".agents", "mcp_config.json"), "w", encoding="utf-8") as f:
         json.dump({"mcpServers": {"skylink": entry}}, f, indent=1)
     cmd = ["agy", "-p", task["prompt"], "--output-format", "json"]
-    if a.mode == "choice":
+    # Antigravity has no way here to approve only SkyLink's tools, and skipping permissions also lets the model under test run
+    # shell commands and edit files. Only on request, in choice mode, and best in a sandbox or VM.
+    if a.agy_skip_permissions:
+        if a.mode != "choice":
+            sys.exit("--agy-skip-permissions is for choice mode only")
+        print("warning: --agy-skip-permissions lets the model run Antigravity's own shell and file tools unasked", file=sys.stderr)
         cmd.append("--dangerously-skip-permissions")
     if a.model:
         cmd += ["--model", a.model]
@@ -557,6 +570,8 @@ def main():
     r.add_argument("--max-steps", type=int, default=8, help="live mode, ollama: model turns per task")
     r.add_argument("--timeout", type=int, default=300, help="seconds per task (or per model turn for ollama)")
     r.add_argument("--client-arg", action="append", help="extra argument for the client's command (repeatable)")
+    r.add_argument("--agy-skip-permissions", action="store_true",
+                   help="antigravity, choice mode: pass --dangerously-skip-permissions (also approves its shell and file tools; use a sandbox)")
     r.set_defaults(func=cmd_run)
 
     rep = sub.add_parser("report", help="markdown report from result files")
