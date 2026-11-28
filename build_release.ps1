@@ -2,8 +2,9 @@
 # Run from PowerShell with VS 2022 (or Build Tools) C++ workload installed
 # Produces the release folder and SkyLinkAI-v<Version>.zip
 #
-# The zip is a FOMOD (INFRA-025): fomod\ (the installer), "00 Core" (required; what goes inside Data) and
-# "10 NPC slots" (SkyLinkAI.esp, optional and selected by default). MO2 and Vortex run it. Docs go in
+# The zip is a FOMOD (INFRA-025): fomod\ (the installer), "00 Core" (required; what goes inside Data),
+# "10 NPC slots" (SkyLinkAI.esp, optional and selected by default) and "20 AI clients" (FEAT-300: one folder per
+# AI client with setup steps and an example config, optional). MO2 and Vortex run it. Docs go in
 # SKSE\Plugins\SkyLinkAI\ so they don't land loose in the Data folder.
 
 param(
@@ -23,6 +24,7 @@ $env:VCPKG_ROOT = $VcpkgRoot
 if (Test-Path $OutputDir) { Remove-Item -Recurse -Force $OutputDir }
 $Core = "$OutputDir\00 Core"
 $Slots = "$OutputDir\10 NPC slots"
+$Clients = "$OutputDir\20 AI clients"
 $Plugins = "$Core\SKSE\Plugins"
 $Docs = "$Plugins\SkyLinkAI"
 New-Item -ItemType Directory -Path "$Plugins\SkyLinkAI_Server" -Force | Out-Null
@@ -51,6 +53,14 @@ New-Item -ItemType Directory -Path "$OutputDir\fomod", $Slots -Force | Out-Null
 Copy-Item "fomod\ModuleConfig.xml" "$OutputDir\fomod\" -Force
 (Get-Content "fomod\info.xml" -Raw).Replace("@VERSION@", $Version) | Set-Content "$OutputDir\fomod\info.xml" -Encoding UTF8
 Copy-Item "plugin\SkyLinkAI.esp" "$Slots\" -Force
+
+# FEAT-300: each AI client's setup steps and example config (text only, no keys), installed under
+# SKSE\Plugins\SkyLinkAI\AI clients\<client>\ when ticked in the installer.
+foreach ($client in Get-ChildItem "fomod\clients" -Directory) {
+    $dest = "$Clients\$($client.Name)\SKSE\Plugins\SkyLinkAI\AI clients\$($client.Name)"
+    New-Item -ItemType Directory -Path $dest -Force | Out-Null
+    Copy-Item "$($client.FullName)\*" $dest -Force
+}
 
 # No .exe in the package: the server and launcher are run with "dotnet <dll>", and
 # SmartScreen and antivirus tools treat unsigned .exe files with more suspicion.
@@ -86,13 +96,28 @@ with Skyrim SE/AE's runtime engine via an SKSE plugin.
 
 ## Installation
 1. Install with Mod Organizer 2 or Vortex (the installer asks about the
-   optional NPC slots; keep them unless you don't want a plugin). Without a
-   mod manager: copy what's inside "00 Core" into your Skyrim Data folder, and
-   SkyLinkAI.esp from "10 NPC slots" if you want the slots
+   optional NPC slots, and which AI clients you use, for their setup steps).
+   Without a mod manager: copy what's inside "00 Core" into your Skyrim Data
+   folder, SkyLinkAI.esp from "10 NPC slots" if you want the slots, and your
+   AI client's folder from "20 AI clients" if you want its steps
 2. Install .NET 10 Runtime if not already installed
-3. Configure Claude Desktop (see below)
+3. Connect your AI client (see below)
 
-## Claude Desktop Configuration
+## Connecting an AI client
+Open the SkyLinkAI_Launcher folder (Data\SKSE\Plugins\SkyLinkAI_Launcher; with
+MO2, inside the mod's own folder), type powershell in Explorer's address bar,
+and run:
+
+    dotnet SkyLinkLauncher.dll --setup
+
+It finds Claude Desktop, Claude Code, Gemini CLI, Google Antigravity, OpenAI
+Codex CLI, Cursor, Windsurf, LM Studio and VS Code, shows what it will add,
+asks, keeps a backup and writes SkyLink's entry with this install's path.
+--check shows what is set up; --remove takes SkyLink out again. For models that
+struggle with about 200 tools, add --tools core (about 50 everyday tools).
+Steps for each client: SKSE\Plugins\SkyLinkAI\AI clients\ (when picked in the installer).
+
+## Claude Desktop Configuration (by hand)
 Edit %APPDATA%\Claude\claude_desktop_config.json:
 
 {
@@ -168,7 +193,7 @@ and earlier.
 "@ | Set-Content "$Docs\README.txt"
 
 # Exactly the FOMOD's folders at the top, and every folder the installer names must exist with files in it.
-$expected = @("fomod", "00 Core", "10 NPC slots")
+$expected = @("fomod", "00 Core", "10 NPC slots", "20 AI clients")
 $top = Get-ChildItem $OutputDir | Where-Object { $expected -notcontains $_.Name }
 if ($top) { throw "Release has unexpected top-level items: $($top.Name -join ', ')" }
 [xml]$module = Get-Content "$OutputDir\fomod\ModuleConfig.xml" -Raw
@@ -179,16 +204,23 @@ foreach ($folder in $module.SelectNodes("//folder")) {
 }
 $coreTop = Get-ChildItem $Core | Where-Object { $_.Name -ne "SKSE" }
 if ($coreTop) { throw "Core has files outside SKSE\: $($coreTop.Name -join ', ')" }
+# FEAT-300: every client folder is offered by the installer, and installs only under SKSE\.
+$offered = @($module.SelectNodes("//folder") | ForEach-Object { $_.source })
+foreach ($client in Get-ChildItem $Clients -Directory) {
+    if ($offered -notcontains "20 AI clients\$($client.Name)") { throw "AI client folder '$($client.Name)' isn't in ModuleConfig.xml" }
+    $clientTop = Get-ChildItem $client.FullName | Where-Object { $_.Name -ne "SKSE" }
+    if ($clientTop) { throw "AI client '$($client.Name)' has files outside SKSE\: $($clientTop.Name -join ', ')" }
+}
 
 # Zip with Windows' tar (bsdtar), which writes "/" separators. Compress-Archive in
 # Windows PowerShell 5.1 writes "\", which some extractors turn into odd file names.
 $zip = Join-Path $PSScriptRoot "SkyLinkAI-v$Version.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
-& "$env:SystemRoot\System32\tar.exe" -a -c -f $zip -C $OutputDir "fomod" "00 Core" "10 NPC slots"
+& "$env:SystemRoot\System32\tar.exe" -a -c -f $zip -C $OutputDir "fomod" "00 Core" "10 NPC slots" "20 AI clients"
 if ($LASTEXITCODE -ne 0) { throw "Zip failed" }
 
 Write-Host "`n=== Build Complete ===" -ForegroundColor Green
-Write-Host "Release folder: $OutputDir\ (FOMOD: fomod\, 00 Core\, 10 NPC slots\)"
+Write-Host "Release folder: $OutputDir\ (FOMOD: fomod\, 00 Core\, 10 NPC slots\, 20 AI clients\)"
 Write-Host "  SKSE Plugin: $Plugins\SkyrimMCPPlugin.dll"
 Write-Host "  Logic DLL:   $Plugins\SkyLinkAI\SkyLinkLogic.dll"
 Write-Host "  MCP Server:  $Plugins\SkyLinkAI_Server\"

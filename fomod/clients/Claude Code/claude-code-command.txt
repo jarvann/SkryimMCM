@@ -1,0 +1,6 @@
+Claude Code: run this once in a terminal (replace <SKYRIM_PATH>; the setup command prints it with your real path):
+
+claude mcp add --scope user skylink -- dotnet "<SKYRIM_PATH>\Data\SKSE\Plugins\SkyLinkAI_Launcher\SkyLinkLauncher.dll"
+
+Check:   claude mcp list
+Remove:  claude mcp remove --scope user skylink

@@ -1,0 +1,40 @@
+SkyLink AI with another MCP client
+==================================
+
+Any AI client that can start a local MCP server (stdio) can use SkyLink.
+
+1. Install the .NET 10 Runtime if you haven't: https://dotnet.microsoft.com/download/dotnet/10.0
+2. First try the setup command: it knows Claude Desktop, Claude Code, Gemini CLI,
+   Google Antigravity, OpenAI Codex CLI, Cursor, Windsurf, LM Studio and VS Code:
+     dotnet SkyLinkLauncher.dll --setup
+3. For any other client, add a local (stdio) MCP server in its settings:
+     command:  dotnet
+     argument: <SKYRIM_PATH>\Data\SKSE\Plugins\SkyLinkAI_Launcher\SkyLinkLauncher.dll
+   (MO2: the path inside the mod's own folder.) mcp-servers.example.json has the
+   usual JSON form. Give tool calls a timeout of 10 minutes if the client lets you:
+   WaitForSkyrim can wait that long.
+4. Start the client, then Skyrim through SKSE, and ask: "Check the connection to Skyrim."
+
+Web chat apps (ChatGPT in the browser, Gemini web or Desktop) can't start a local
+server, so they can't use SkyLink.
+
+How to run the setup command
+  1. Open SkyLink's launcher folder in File Explorer:
+       Vortex or a manual install: <Skyrim>\Data\SKSE\Plugins\SkyLinkAI_Launcher
+       Mod Organizer 2: right-click SkyLink AI in MO2's mod list > Open in Explorer,
+       then SKSE\Plugins\SkyLinkAI_Launcher
+  2. Click the address bar, type  powershell  and press Enter.
+  3. In the window that opens, type the command and press Enter.
+  Run it from that folder, not through MO2's Run button: the AI client runs outside
+  MO2 and needs the mod's real folder, which the command writes for you.
+
+Good to know
+  - Check it later:   dotnet SkyLinkLauncher.dll --check
+  - Take it out:      dotnet SkyLinkLauncher.dll --remove
+  - The command changes only SkyLink's entry and keeps a backup of the file
+    (<file>.skylink-backup-<date>).
+  - Run the AI client and Skyrim the same way: both normally (recommended), or both
+    as administrator. If only one runs as administrator, Windows blocks the connection.
+  - A model that struggles with SkyLink's ~200 tools (small local models, short
+    context): add  --tools core  to the setup command for about 50 everyday tools.
+  - SkyLink needs no API key, and this installer never asks for one.
