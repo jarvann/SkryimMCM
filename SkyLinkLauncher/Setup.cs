@@ -215,7 +215,9 @@ internal static class Setup
         // Only what SkyLink sets is compared and written; keys the player added to the entry (env, disabled...) stay.
         var merged = current?.DeepClone().AsObject() ?? new JsonObject();
         foreach (var (k, v) in entry) merged[k] = v?.DeepClone();
-        if (current != null && JsonNode.DeepEquals(current, merged))
+        // Steam test 2026-11-28: an entry naming "...\Data\SKSE\Plugins\..." was reported as a change to "...\Data\skse\plugins\...":
+        // Windows paths are the same whatever the letter case, so text is compared without regard to it (as --check does).
+        if (current != null && SameIgnoringCase(current, merged))
         {
             Console.WriteLine($"  Already set up (entry '{target}'), pointing at this launcher. Nothing to do.");
             return true;
@@ -524,6 +526,15 @@ internal static class Setup
         }
         catch (InvalidOperationException) { return null; }
     }
+    /// <summary>JSON equality where text is compared without regard to letter case (Windows paths).</summary>
+    static bool SameIgnoringCase(JsonNode? a, JsonNode? b) => (a, b) switch
+    {
+        (null, null) => true,
+        (JsonObject x, JsonObject y) => x.Count == y.Count && x.All(kv => y.ContainsKey(kv.Key) && SameIgnoringCase(kv.Value, y[kv.Key])),
+        (JsonArray x, JsonArray y) => x.Count == y.Count && x.Zip(y).All(p => SameIgnoringCase(p.First, p.Second)),
+        (JsonValue x, JsonValue y) when x.TryGetValue<string>(out var sx) && y.TryGetValue<string>(out var sy) => string.Equals(sx, sy, StringComparison.OrdinalIgnoreCase),
+        _ => a != null && b != null && JsonNode.DeepEquals(a, b),
+    };
 }
 
 /// <summary>A JSON config file read so it can be written back the way it was: indentation, line endings, BOM, final newline.</summary>
