@@ -12,7 +12,8 @@ namespace SkyrimMCP;
 ///   limit saving to beds, inns or safe places flip it as the player moves (Save Restrictions by Styyx1 sets it outside the places
 ///   it allows; bed-only mods turn it off and allow a save after sleeping), and the game's opening does too. The plugin reports it
 ///   as savingDisabledByScript in get_game_safety. It is the one rule SkyLink enforces: on, and SkyLink doesn't save.
-/// - Known mods' settings, to say why: Save Restrictions (saveRestrictions.toml and saveRestrictions_custom.toml).
+/// - Known mods' settings, to say why: Save Restrictions (saveRestrictions.toml and saveRestrictions_custom.toml) and Safer Saving
+///   (SaferSaving.ini and SaferSaving_custom.ini), which refuses at the moment of saving rather than through the switch.
 /// - Other mods with save in their plugin or SKSE DLL name: listed, with their save-related MCM Helper settings
 ///   (MCM\Config\&lt;mod&gt;\settings.ini defaults, MCM\Settings\&lt;mod&gt;.ini the player's values).
 /// </summary>
@@ -48,14 +49,23 @@ public static partial class SaveRules
 
         var rules = new List<Rule>();
         var saveMods = plugins.Concat(dlls).Where(IsSaveRelated).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        if (dlls.Any(d => d.Contains("save-restrictions", StringComparison.OrdinalIgnoreCase) || d.Contains("saverestrictions", StringComparison.OrdinalIgnoreCase)))
-            rules.AddRange(SaveRestrictionsRules());
+        var saveRestrictions = dlls.Any(d => d.Contains("save-restrictions", StringComparison.OrdinalIgnoreCase) || d.Contains("saverestrictions", StringComparison.OrdinalIgnoreCase));
+        var saferSaving = dlls.Any(d => d.Contains("safersaving", StringComparison.OrdinalIgnoreCase) || d.Contains("safer saving", StringComparison.OrdinalIgnoreCase));
+        if (saveRestrictions) rules.AddRange(SaveRestrictionsRules());
+        if (saferSaving) rules.AddRange(SaferSavingRules());
+        // Steam 2026-11-28: Save Restrictions with "saving requires sitting" and Safer Saving with bAnimationDriven (which counts
+        // sitting as an animation) left no moment at which a save could succeed. Say so plainly.
+        if (saveRestrictions && saferSaving && SaveRestrictionsRequiresSitting() && SaferSavingValue("State.bAnimationDriven", "true").Equals("true", StringComparison.OrdinalIgnoreCase))
+            rules.Insert(0, new Rule("Save Restrictions + Safer Saving",
+                "these two contradict each other: Save Restrictions only allows saving while sitting, and Safer Saving refuses saves while " +
+                "seated (bAnimationDriven = true), so no save can succeed. Fix one: bAnimationDriven = false under [State] in " +
+                "SaferSaving_custom.ini, or bOnlyWhileSitting = false in saveRestrictions.toml (the player's choice)", null));
         var settings = await Task.Run(() => McmSaveSettings(saveMods));
 
         string? refusal = null;
         if (blocked)
         {
-            var who = rules.Count > 0 ? string.Join("; ", rules.Select(r => $"{r.Mod}: {r.Text}"))
+            var who = rules.Count > 0 ? "the game's save switch is off; the save-limiting rules here are: " + string.Join("; ", rules.Select(r => $"{r.Mod}: {r.Text}"))
                 : saveMods.Count > 0 ? $"a mod limiting saves has switched saving off (save-related mods here: {string.Join(", ", saveMods.Take(6))})"
                 : "a script has switched saving off (no save-limiting mod recognised; the game's opening and some quests do this too)";
             refusal = $"Saving isn't allowed here right now: {who}. SkyLink didn't save around it. The game's own save menu is refused the same way. " +
@@ -64,13 +74,13 @@ public static partial class SaveRules
         return new Result(asked, blocked, refusal, rules, saveMods, settings, waiting);
     }
 
-    // Plugin or SKSE DLL names that point at save handling (save, autosave, quicksave, Sleep to Save, SaveGuard...). SkyLink's own
+    // Plugin or SKSE DLL names that point at save handling (save, saving, autosave, quicksave, Sleep to Save, SaveGuard, Safer Saving...). SkyLink's own
     // files and "ReSaver" helpers aren't save rules.
     static bool IsSaveRelated(string name) =>
         SaveName().IsMatch(name) && !name.Contains("ReSaver", StringComparison.OrdinalIgnoreCase) && !name.StartsWith("SkyLink", StringComparison.OrdinalIgnoreCase)
         && !name.StartsWith("SkyrimMCP", StringComparison.OrdinalIgnoreCase);
 
-    [GeneratedRegex(@"save|ironman|hardcore|rest.?and.?remember|diehard", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"sav(e|ing)|ironman|hardcore|rest.?and.?remember|diehard", RegexOptions.IgnoreCase)]
     private static partial Regex SaveName();
 
     /// <summary>
@@ -109,9 +119,79 @@ public static partial class SaveRules
         var scaled = values.TryGetValue("Saving.Toggles.bScaleSaveDifficulty", out var sc) && sc.Equals("true", StringComparison.OrdinalIgnoreCase);
         rules.Add(new Rule(Mod, $"{where} (iSaveDifficulty {level}{(scaled ? ", scaled by the game difficulty" : "")}); the player's own home always allows it", src));
         if (!values.TryGetValue("Saving.Toggles.bOnlyWhileSitting", out var sit) || sit.Equals("true", StringComparison.OrdinalIgnoreCase))
-            rules.Add(new Rule(Mod, "sitting down (a chair or bench) allows saving anywhere", src));
+            rules.Add(new Rule(Mod, "you must be sitting (a chair or bench) to save, as well as being in an allowed place (its menu: \"When enabled, you must be sitting to save\")", src));
         if (!values.TryGetValue("Saving.Toggles.bDisableSavesInCombat", out var combat) || combat.Equals("true", StringComparison.OrdinalIgnoreCase))
             rules.Add(new Rule(Mod, "no saving in combat", src));
+        return rules;
+    }
+
+    static bool SaveRestrictionsRequiresSitting()
+    {
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in new[] { "saveRestrictions.toml", "saveRestrictions_custom.toml" })
+        {
+            if (SkyLinkSettings.FindConfigFile(file).FirstOrDefault() is not string path) continue;
+            try { foreach (var (k, v) in ReadToml(File.ReadAllLines(path))) values[k] = v; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        return !values.TryGetValue("Saving.Toggles.bOnlyWhileSitting", out var sit) || sit.Equals("true", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Safer Saving's settings: SaferSaving.ini, then SaferSaving_custom.ini over it (its own rule: change only the custom file).</summary>
+    static (Dictionary<string, string> Values, List<string> Sources) SaferSavingSettings()
+    {
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var sources = new List<string>();
+        foreach (var file in new[] { "SaferSaving.ini", "SaferSaving_custom.ini" })
+        {
+            if (SkyLinkSettings.FindConfigFile(file).FirstOrDefault() is not string path) continue;
+            try
+            {
+                foreach (var (k, v) in ReadToml(File.ReadAllLines(path).Where(l => !l.TrimStart().StartsWith(';')))) values[k] = v;
+                sources.Add(path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        return (values, sources);
+    }
+
+    static string SaferSavingValue(string key, string fallback) =>
+        SaferSavingSettings().Values.TryGetValue(key, out var v) ? v : fallback;
+
+    /// <summary>
+    /// Safer Saving (SKSE): refuses a save at the moment it is asked for, while the player is in a state it lists (its own notification:
+    /// "Cannot save: &lt;reason&gt;"), waits after loads, and can replace the game's autosaves with timed ones. Its rules in plain words.
+    /// </summary>
+    public static List<Rule> SaferSavingRules()
+    {
+        const string Mod = "Safer Saving";
+        var (values, sources) = SaferSavingSettings();
+        if (sources.Count == 0) return [new Rule(Mod, "its settings file (SaferSaving.ini) wasn't found, so its rules can't be read", null)];
+        var src = string.Join("; ", sources);
+        bool On(string key) => !values.TryGetValue(key, out var v) || v.Equals("true", StringComparison.OrdinalIgnoreCase);
+        var rules = new List<Rule>();
+        if (values.TryGetValue("Load.iSettleSeconds", out var settle) && int.TryParse(settle, out var secs) && secs > 0)
+            rules.Add(new Rule(Mod, $"no saving for {secs} seconds after a load, a loading screen or a new game", src));
+        var states = new (string Key, string Text)[]
+        {
+            ("Combat.bInCombat", "in combat"), ("Combat.bAttacking", "attacking or casting"), ("Combat.bWeaponDrawn", "with a weapon or spell out"),
+            ("Combat.bKillmove", "in a kill move"), ("Combat.bEnemiesNearby", "with enemies nearby"),
+            ("Movement.bMoving", "moving"), ("Movement.bSprinting", "sprinting"), ("Movement.bSneaking", "sneaking"), ("Movement.bSwimming", "swimming"),
+            ("Movement.bFlying", "flying"), ("Movement.bMidair", "jumping or falling"), ("Movement.bMounted", "on a horse"),
+            ("State.bNotAlive", "dead or dying"), ("State.bBleedingOut", "bleeding out"), ("State.bKnockedDown", "knocked down"), ("State.bStaggered", "staggered"),
+            ("State.bSitSleepTransition", "sitting down, standing up or getting in or out of bed"),
+            ("State.bAnimationDriven", "in a paired or scripted animation, which includes sitting in a chair"),
+            ("State.bGrabbing", "holding something with grab or telekinesis"), ("State.bControlsDisabled", "in a scene or with controls taken away"),
+        };
+        var blocked = states.Where(st => On(st.Key)).Select(st => st.Text).ToList();
+        if (blocked.Count > 0) rules.Add(new Rule(Mod, "no saving while " + string.Join(", ", blocked) + " (it refuses at the moment of saving: \"Cannot save: ...\")", src));
+        if (On("Autosave.bDisableVanilla"))
+        {
+            var minutes = values.TryGetValue("Autosave.iIntervalMinutes", out var m) && int.TryParse(m, out var mins) ? mins : 15;
+            rules.Add(new Rule(Mod, minutes > 0
+                ? $"the game's own autosaves are off and replaced by a timed save every {minutes} minutes of play (autosave slots from 101)"
+                : "the game's own autosaves are off and its timed save is off too: nothing saves by itself", src));
+        }
         return rules;
     }
 

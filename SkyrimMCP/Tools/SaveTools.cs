@@ -266,7 +266,8 @@ public class SaveTools : ToolBase
     [McpServerTool]
     [Description("Why can't I save? (FEAT-289) Reads the save rules in force: whether the game has saving switched off right now " +
         "(Game.SetInChargen, which save-limiting mods use: Save Restrictions, bed- and inn-only saving mods; the opening does too), " +
-        "the rules of known save-limiting mods in plain words (Save Restrictions' saveRestrictions.toml), other mods with save in " +
+        "the rules of known save-limiting mods in plain words (Save Restrictions' saveRestrictions.toml, Safer Saving's ini, and when " +
+        "the two contradict each other), other mods with save or saving in " +
         "their name and their save settings (MCM Helper). SaveGame, CheckSave, CleanAndReload and RestartGame check the same switch " +
         "before saving and refuse while it is off, naming the rule; they save anyway only with ignoreSaveRules: true, which needs " +
         "the player to ask for it. Read-only.")]
