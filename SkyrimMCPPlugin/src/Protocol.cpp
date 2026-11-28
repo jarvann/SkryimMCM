@@ -13,6 +13,7 @@
 #include "UtilityManager.h"
 #include "VoicePlayback.h"
 #include "BehaviourManager.h"
+#include "LiveDialogueManager.h"
 
 #include <SKSE/SKSE.h>
 
@@ -318,6 +319,13 @@ namespace SkyrimMCP::Protocol {
         };
         formIdParam("clear_behaviour", "refId", [](const std::string& r) { return BehaviourManager::Clear(r); });
         formIdParam("behaviour_status", "refId", [](const std::string& r) { return BehaviourManager::Status(r); });
+        // FEAT-316: a made character's lines as live dialogue (LiveDialogueManager).
+        registry["apply_live_dialogue"] = [](const std::string& id, const json& params) {
+            std::string ref = params.value("refId", std::string());
+            json plan = params.value("plan", json::object());
+            return GameThread(id, [ref, plan]() { return LiveDialogueManager::Apply(ref, plan); });
+        };
+        formIdParam("clear_live_dialogue", "refId", [](const std::string& r) { return LiveDialogueManager::Clear(r); });
         registry["find_open_space"] = [](const std::string& id, const json& params) {
             float radius = params.value("radius", 2000.0f), size = params.value("size", 1200.0f);
             return GameThread(id, [radius, size]() { return WorldManager::FindOpenSpace(radius, size); });

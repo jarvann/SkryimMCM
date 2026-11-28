@@ -1,5 +1,6 @@
 #include "NPCManager.h"
 #include "BehaviourManager.h"
+#include "LiveDialogueManager.h"
 #include "Helpers.h"
 
 #include <RE/Skyrim.h>
@@ -1132,6 +1133,8 @@ namespace SkyrimMCP::NPCManager {
             if (!missingParts.empty()) slotResult["missingHeadParts"] = missingParts;
             // FEAT-295: the character's routine (packages, their hours and its places), which saves don't keep for sure.
             if (used) if (auto behaviour = BehaviourManager::Reapply(entry, npc); !behaviour.is_null()) slotResult["behaviour"] = behaviour;
+            // FEAT-316: the character's lines as live dialogue (pool factions and topic lines).
+            if (used) if (auto talk = LiveDialogueManager::Reapply(entry, npc); !talk.is_null()) slotResult["talk"] = talk;
             result["slots"].push_back(slotResult);
             if ((changed || colours) && used && entry.contains("refId") && entry["refId"].is_string()) {
                 RE::TESForm* r = nullptr;

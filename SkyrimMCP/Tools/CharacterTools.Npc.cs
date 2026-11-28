@@ -813,6 +813,12 @@ public partial class CharacterTools
             // FEAT-295: the markers SkyLink placed for their routine go with them.
             if (SlotRegistry.Load()[slotIndex.ToString()]?["behaviour"]?["markers"] is JsonArray markers)
                 await RemoveMarkers(markers.Select(m => m?.ToString()).OfType<string>().ToList());
+            // FEAT-316: their dialogue slot is freed with the NPC slot; its factions come off the slot record now (or at the next load).
+            if (SlotRegistry.Load()[slotIndex.ToString()]?["talk"] != null)
+            {
+                try { await _pipe.SendRequestAsync("clear_live_dialogue", new JsonObject { ["refId"] = id }); }
+                catch (McpException ex) { Console.Error.WriteLine($"FEAT-316: dialogue factions of {id} left for the next load: {ex.Message}"); }
+            }
             SlotRegistry.Release(slotIndex);
         }
         if (dismissed != null && r is JsonObject reply) reply["dismissed"] = dismissed;
