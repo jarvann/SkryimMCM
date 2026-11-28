@@ -225,7 +225,16 @@ public partial class CharacterTools
         p["avoidSlots"] = new JsonArray(SlotRegistry.Reserved().Select(i => (JsonNode)i).ToArray());
         // FEAT-305: a slot whose face files the game listed at start shows the new face at once.
         p["preferSlots"] = new JsonArray(SlotRegistry.KnownFreeSlots().Select(i => (JsonNode)i).ToArray());
-        var spawned = await _pipe.SendRequestAsync("spawn_npc", p);
+        JsonNode? spawned;
+        try { spawned = await _pipe.SendRequestAsync("spawn_npc", p); }
+        catch (McpException ex)
+        {
+            // The plugin's refusals come as exceptions: the exported head's files would be left behind.
+            if (face == "player") ExportedHead(presetName);
+            if (SlotsFull.Match(ex.Message) is { Success: true } full)
+                return await SlotsFullReply(name.Trim(), int.Parse(full.Groups[1].Value), int.Parse(full.Groups[2].Value), full.Groups[3].Value);
+            return new { error = ex.Message };
+        }
         if (spawned?["error"] != null)
         {
             if (face == "player") ExportedHead(presetName);   // the exported head's files aren't needed

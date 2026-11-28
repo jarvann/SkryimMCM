@@ -647,9 +647,8 @@ namespace SkyrimMCP::NPCManager {
         // The slots of that race and sex first. A race without its own (vampires, modded races) uses its parent race's or a Nord's,
         // with the original race set on the slot (ReapplySlots).
         // prefer: slots whose face files the game listed at start (FEAT-305), taken first so a new face shows at once.
-        RE::TESNPC* FreeSlot(RE::TESRace* race, bool female, int& index, const std::vector<int>& avoid, const std::vector<int>& prefer) {
-            auto* data = RE::TESDataHandler::GetSingleton();
-            if (!data) return nullptr;
+        // The first slot of the block a character of this race and sex goes in (its race's, its parent race's, else a Nord's).
+        int SlotBlockStart(RE::TESRace* race, bool female) {
             auto block = [](const RE::TESRace* r) {
                 for (int k = 0; r && k < kSlotRaceCount; ++k)
                     if (kSlotRaces[k].id == r->GetFormID()) return k;
@@ -658,7 +657,13 @@ namespace SkyrimMCP::NPCManager {
             int raceBlock = block(race);
             if (raceBlock < 0 && race) raceBlock = block(race->armorParentRace);
             if (raceBlock < 0) raceBlock = 1;
-            const int first = raceBlock * 2 * kSlotsPerSex + (female ? 0 : kSlotsPerSex);
+            return raceBlock * 2 * kSlotsPerSex + (female ? 0 : kSlotsPerSex);
+        }
+
+        RE::TESNPC* FreeSlot(RE::TESRace* race, bool female, int& index, const std::vector<int>& avoid, const std::vector<int>& prefer) {
+            auto* data = RE::TESDataHandler::GetSingleton();
+            if (!data) return nullptr;
+            const int first = SlotBlockStart(race, female);
             auto listed = [](const std::vector<int>& list, int i) { return std::find(list.begin(), list.end(), i) != list.end(); };
             for (const bool preferredOnly : { true, false }) {
                 // BUG-112: with nothing preferred (no stand-ins known yet, a fresh install's first session) only the second pass runs.
@@ -1604,8 +1609,11 @@ namespace SkyrimMCP::NPCManager {
         // BUG-115: a preview's base isn't saved, so a save holding one (even removed, while its cell stays loaded) loads a character
         // with a dangling base; Locational Encounter Zones read it and the load crashed (Steam, 2026-11-24). Only when asked for.
         if (!npc && !params.value("allowPreview", false)) {
+            // The block's slot numbers go in the message (only the message reaches the server): it lists who holds them.
+            const int first = SlotBlockStart(race, female);
             return {{"error", SlotPluginLoaded()
-                ? "Every slot of that race and sex in SkyLinkAI.esp is in use: free one (ListNpcSlots, RemoveSpawnedNpc) or ask for a preview."
+                ? std::format("Every slot of that race and sex in SkyLinkAI.esp is in use (slots {}-{}: {} {}): free one (ListNpcSlots, RemoveSpawnedNpc) or ask for a preview.",
+                              first, first + kSlotsPerSex - 1, kSlotRaces[first / (2 * kSlotsPerSex)].name, female ? "women" : "men")
                 : "SkyLinkAI.esp (the NPC slots) isn't in the load order, so the character can't be kept by saves."},
                     {"slotPluginLoaded", SlotPluginLoaded()}};
         }

@@ -45,6 +45,9 @@ public static class SlotRegistry
         return taken.Concat(FreedThisSession()).Distinct().ToArray();
     }
 
+    /// <summary>Slots freed while this game has been running: free again from the next game start (BUG-108).</summary>
+    public static int[] FreedThisGame() => FreedThisSession().ToArray();
+
     private static string FreedPath => Path.Combine(SkyLinkSettings.Folder, "slots_freed.json");
 
     private static IEnumerable<int> FreedThisSession()
