@@ -18,20 +18,32 @@ namespace SkyLinkLauncher;
 // On a restart it replays the client's MCP initialize handshake to the new server and
 // sends notifications/tools/list_changed so the client can refresh its tool list.
 //
-// Usage: dotnet SkyLinkLauncher.dll [--server <path to SkyrimMCP.dll>]
+// Usage: dotnet SkyLinkLauncher.dll [--server <path to SkyrimMCP.dll>] [--tools <full|core|core,character,...>]
 // Default server: <launcher folder>\..\SkyLinkAI_Server\SkyrimMCP.dll
 internal static class Program
 {
     private static async Task<int> Main(string[] args)
     {
+        // FEAT-299: connect AI clients (--setup), check them (--check), take SkyLink out (--remove).
+        if (args.Length > 0 && args[0] is "--setup" or "--check" or "--remove") return Setup.Run(args);
+        if (args.Length > 0 && args[0] is "--help" or "-h" or "/?")
+        {
+            Console.WriteLine("dotnet SkyLinkLauncher.dll [--server <path to SkyrimMCP.dll>] [--tools <full|core|core,character,...>]   (run by the AI client)");
+            Setup.PrintUsage();
+            return 0;
+        }
+
         string? server = null;
+        string? tools = null;
         for (int i = 0; i < args.Length; i++)
         {
             if (args[i] == "--server" && i + 1 < args.Length) server = args[++i];
+            // FEAT-298: the tool set the server offers (full, core, core,character...), passed on as SKYLINK_TOOLS.
+            else if (args[i] == "--tools" && i + 1 < args.Length) tools = args[++i];
         }
         server ??= Path.Combine(AppContext.BaseDirectory, "..", "SkyLinkAI_Server", "SkyrimMCP.dll");
 
-        var launcher = new Launcher(Path.GetFullPath(server));
+        var launcher = new Launcher(Path.GetFullPath(server), tools);
         return await launcher.RunAsync();
     }
 }
@@ -88,9 +100,12 @@ internal sealed class Launcher
     private readonly SemaphoreSlim _restartLock = new(1, 1);
     private readonly CancellationTokenSource _shutdown = new();
 
-    public Launcher(string serverDll)
+    private readonly string? _tools;
+
+    public Launcher(string serverDll, string? tools = null)
     {
         _serverDll = serverDll;
+        _tools = string.IsNullOrWhiteSpace(tools) ? null : tools.Trim();
         _serverDir = Path.GetDirectoryName(serverDll)!;
 
         var overrideRoot = Environment.GetEnvironmentVariable("SKYLINK_SHADOW_ROOT");
@@ -108,7 +123,7 @@ internal sealed class Launcher
 
     public async Task<int> RunAsync()
     {
-        Log($"v{Version} starting; server {_serverDll}");
+        Log($"v{Version} starting; server {_serverDll}" + (_tools != null ? $"; tool set {_tools}" : ""));
         if (!File.Exists(_serverDll))
         {
             Log($"Server DLL not found: {_serverDll}. Pass --server <path to SkyrimMCP.dll>.");
@@ -302,6 +317,7 @@ internal sealed class Launcher
         psi.ArgumentList.Add(Path.Combine(_shadowDir, Path.GetFileName(_serverDll)));
         psi.Environment["SKYLINK_LAUNCHER_VERSION"] = Version;
         psi.Environment["SKYLINK_SERVER_SOURCE"] = _serverDll;
+        if (_tools != null) psi.Environment["SKYLINK_TOOLS"] = _tools;
 
         var child = Process.Start(psi) ?? throw new InvalidOperationException("Process.Start returned null");
         int generation = ++_generation;

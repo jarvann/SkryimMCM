@@ -45,6 +45,14 @@ public class PlayerTools : ToolBase
                 if (attempts > 1) await NotifyInGame("SkyLink connected");
                 return new { waitedSeconds = waited, attempts, connection = await CheckConnection() };
             }
+            // BUG-150: Windows refused the connection (the game and this client run with different rights). Waiting won't change
+            // that: say so now.
+            if (PipeClient.AccessRefused)
+                return new
+                {
+                    connected = false, waitedSeconds = (int)(DateTime.UtcNow - started).TotalSeconds, attempts, elevationMismatch = true,
+                    clientElevated = PipeClient.ClientElevated(), message = PipeClient.ElevationMismatchNote(),
+                };
             if (DateTime.UtcNow >= deadline) break;
             var delay = TimeSpan.FromSeconds(2);
             var left = deadline - DateTime.UtcNow;
@@ -68,7 +76,8 @@ public class PlayerTools : ToolBase
         "diagnostics (1.3+) shows the game's store (Steam, GOG, Epic), whether the Address Library file for this game build is " +
         "present, and gameThread counters: if tasksQueued is above 0 and tasksRun is 0, SKSE never runs SkyLink's game-thread " +
         "calls, which is why every other tool fails; diagnostics.problem then says what to check. environment names the running " +
-        "game's own folders (documents, saves, INIs), whatever other installs exist.")]
+        "game's own folders (documents, saves, INIs), whatever other installs exist. elevationMismatch: Windows refused the connection " +
+        "because one of the game and this client runs as administrator; message says what to change.")]
     public async Task<object> CheckConnection()
     {
         try
@@ -123,10 +132,14 @@ public class PlayerTools : ToolBase
         }
         catch (Exception ex)
         {
+            var refused = PipeClient.AccessRefused;
             return new
             {
                 connected = false,
                 message = ex.Message,
+                // BUG-150: Windows refused the connection: the game and this client run with different rights (administrator or not).
+                elevationMismatch = refused ? true : (bool?)null,
+                clientElevated = refused ? PipeClient.ClientElevated() : null,
                 serverVersion = ServerVersion,
                 serverBuilt = ServerBuilt,
                 serverPath = ServerPath,

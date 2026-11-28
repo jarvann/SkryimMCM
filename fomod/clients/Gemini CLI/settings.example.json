@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "skylink": {
+      "command": "dotnet",
+      "args": [
+        "<SKYRIM_PATH>\\Data\\SKSE\\Plugins\\SkyLinkAI_Launcher\\SkyLinkLauncher.dll"
+      ],
+      "timeout": 600000
+    }
+  }
+}

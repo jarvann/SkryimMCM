@@ -1,0 +1,40 @@
+SkyLink AI with VS Code
+=======================
+
+1. Install the .NET 10 Runtime if you haven't: https://dotnet.microsoft.com/download/dotnet/10.0
+2. Close VS Code.
+3. Run this in SkyLink's launcher folder (see below):
+     dotnet SkyLinkLauncher.dll --setup --client vscode
+   It shows exactly what it adds to VS Code's config, asks first, and writes the
+   path of this SkyLink install.
+4. Start VS Code, run MCP: List Servers from the command palette and start SkyLink;
+   use it in Copilot Chat's agent mode.
+5. Start Skyrim through SKSE (or your mod manager), then ask the AI:
+     "Check the connection to Skyrim."
+
+How to run the setup command
+  1. Open SkyLink's launcher folder in File Explorer:
+       Vortex or a manual install: <Skyrim>\Data\SKSE\Plugins\SkyLinkAI_Launcher
+       Mod Organizer 2: right-click SkyLink AI in MO2's mod list > Open in Explorer,
+       then SKSE\Plugins\SkyLinkAI_Launcher
+  2. Click the address bar, type  powershell  and press Enter.
+  3. In the window that opens, type the command and press Enter.
+  Run it from that folder, not through MO2's Run button: the AI client runs outside
+  MO2 and needs the mod's real folder, which the command writes for you.
+
+By hand instead
+  Copy the SkyLink entry from mcp.example.json (in this folder) into
+  %APPDATA%\Code\User\mcp.json
+  and replace <SKYRIM_PATH> with your game folder (MO2: the path to the mod's folder,
+  <MO2>\mods\<SkyLink's mod>\SKSE\Plugins\SkyLinkAI_Launcher\SkyLinkLauncher.dll).
+
+Good to know
+  - Check it later:   dotnet SkyLinkLauncher.dll --check
+  - Take it out:      dotnet SkyLinkLauncher.dll --remove
+  - The command changes only SkyLink's entry and keeps a backup of the file
+    (<file>.skylink-backup-<date>).
+  - Run the AI client and Skyrim the same way: both normally (recommended), or both
+    as administrator. If only one runs as administrator, Windows blocks the connection.
+  - A model that struggles with SkyLink's ~200 tools (small local models, short
+    context): add  --tools core  to the setup command for about 50 everyday tools.
+  - SkyLink needs no API key, and this installer never asks for one.

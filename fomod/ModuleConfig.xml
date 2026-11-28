@@ -22,5 +22,103 @@
 				</group>
 			</optionalFileGroups>
 		</installStep>
+		<installStep name="AI client">
+			<optionalFileGroups order="Explicit">
+				<group name="Which AI client(s) do you use with SkyLink?" type="SelectAny">
+					<plugins order="Explicit">
+						<plugin name="Claude Desktop">
+							<description>Anthropic's desktop app. Installs short setup steps and an example config in Data\SKSE\Plugins\SkyLinkAI\AI clients\Claude Desktop. The steps use 'dotnet SkyLinkLauncher.dll --setup', which adds SkyLink to the client's config with this install's real path (it asks first and keeps a backup). Text files only: nothing is changed in the client until you run that command. No API keys are asked for or stored.</description>
+							<files>
+								<folder source="20 AI clients\Claude Desktop" destination="" priority="0" />
+							</files>
+							<typeDescriptor>
+								<type name="Optional" />
+							</typeDescriptor>
+						</plugin>
+						<plugin name="Claude Code">
+							<description>Anthropic's command-line coding agent. Installs short setup steps and an example config in Data\SKSE\Plugins\SkyLinkAI\AI clients\Claude Code. The steps use 'dotnet SkyLinkLauncher.dll --setup', which adds SkyLink to the client's config with this install's real path (it asks first and keeps a backup). Text files only: nothing is changed in the client until you run that command. No API keys are asked for or stored.</description>
+							<files>
+								<folder source="20 AI clients\Claude Code" destination="" priority="0" />
+							</files>
+							<typeDescriptor>
+								<type name="Optional" />
+							</typeDescriptor>
+						</plugin>
+						<plugin name="Gemini CLI">
+							<description>Google's command-line agent. Installs short setup steps and an example config in Data\SKSE\Plugins\SkyLinkAI\AI clients\Gemini CLI. The steps use 'dotnet SkyLinkLauncher.dll --setup', which adds SkyLink to the client's config with this install's real path (it asks first and keeps a backup). Text files only: nothing is changed in the client until you run that command. No API keys are asked for or stored.</description>
+							<files>
+								<folder source="20 AI clients\Gemini CLI" destination="" priority="0" />
+							</files>
+							<typeDescriptor>
+								<type name="Optional" />
+							</typeDescriptor>
+						</plugin>
+						<plugin name="Google Antigravity">
+							<description>Google's agent IDE and its CLI. Installs short setup steps and an example config in Data\SKSE\Plugins\SkyLinkAI\AI clients\Google Antigravity. The steps use 'dotnet SkyLinkLauncher.dll --setup', which adds SkyLink to the client's config with this install's real path (it asks first and keeps a backup). Text files only: nothing is changed in the client until you run that command. No API keys are asked for or stored.</description>
+							<files>
+								<folder source="20 AI clients\Google Antigravity" destination="" priority="0" />
+							</files>
+							<typeDescriptor>
+								<type name="Optional" />
+							</typeDescriptor>
+						</plugin>
+						<plugin name="OpenAI Codex CLI">
+							<description>OpenAI's command-line agent. Installs short setup steps and an example config in Data\SKSE\Plugins\SkyLinkAI\AI clients\OpenAI Codex CLI. The steps use 'dotnet SkyLinkLauncher.dll --setup', which adds SkyLink to the client's config with this install's real path (it asks first and keeps a backup). Text files only: nothing is changed in the client until you run that command. No API keys are asked for or stored.</description>
+							<files>
+								<folder source="20 AI clients\OpenAI Codex CLI" destination="" priority="0" />
+							</files>
+							<typeDescriptor>
+								<type name="Optional" />
+							</typeDescriptor>
+						</plugin>
+						<plugin name="Cursor">
+							<description>The Cursor editor. Installs short setup steps and an example config in Data\SKSE\Plugins\SkyLinkAI\AI clients\Cursor. The steps use 'dotnet SkyLinkLauncher.dll --setup', which adds SkyLink to the client's config with this install's real path (it asks first and keeps a backup). Text files only: nothing is changed in the client until you run that command. No API keys are asked for or stored.</description>
+							<files>
+								<folder source="20 AI clients\Cursor" destination="" priority="0" />
+							</files>
+							<typeDescriptor>
+								<type name="Optional" />
+							</typeDescriptor>
+						</plugin>
+						<plugin name="Windsurf">
+							<description>The Windsurf editor. Installs short setup steps and an example config in Data\SKSE\Plugins\SkyLinkAI\AI clients\Windsurf. The steps use 'dotnet SkyLinkLauncher.dll --setup', which adds SkyLink to the client's config with this install's real path (it asks first and keeps a backup). Text files only: nothing is changed in the client until you run that command. No API keys are asked for or stored.</description>
+							<files>
+								<folder source="20 AI clients\Windsurf" destination="" priority="0" />
+							</files>
+							<typeDescriptor>
+								<type name="Optional" />
+							</typeDescriptor>
+						</plugin>
+						<plugin name="LM Studio">
+							<description>Local models on your own PC. The example uses SkyLink's smaller 'core' tool set. Installs short setup steps and an example config in Data\SKSE\Plugins\SkyLinkAI\AI clients\LM Studio. The steps use 'dotnet SkyLinkLauncher.dll --setup', which adds SkyLink to the client's config with this install's real path (it asks first and keeps a backup). Text files only: nothing is changed in the client until you run that command. No API keys are asked for or stored.</description>
+							<files>
+								<folder source="20 AI clients\LM Studio" destination="" priority="0" />
+							</files>
+							<typeDescriptor>
+								<type name="Optional" />
+							</typeDescriptor>
+						</plugin>
+						<plugin name="VS Code">
+							<description>Visual Studio Code with Copilot's agent mode. Installs short setup steps and an example config in Data\SKSE\Plugins\SkyLinkAI\AI clients\VS Code. The steps use 'dotnet SkyLinkLauncher.dll --setup', which adds SkyLink to the client's config with this install's real path (it asks first and keeps a backup). Text files only: nothing is changed in the client until you run that command. No API keys are asked for or stored.</description>
+							<files>
+								<folder source="20 AI clients\VS Code" destination="" priority="0" />
+							</files>
+							<typeDescriptor>
+								<type name="Optional" />
+							</typeDescriptor>
+						</plugin>
+						<plugin name="Other MCP clients">
+							<description>Any other app that can start a local MCP server. Installs short setup steps and an example config in Data\SKSE\Plugins\SkyLinkAI\AI clients\Other MCP clients. The steps use 'dotnet SkyLinkLauncher.dll --setup', which adds SkyLink to the client's config with this install's real path (it asks first and keeps a backup). Text files only: nothing is changed in the client until you run that command. No API keys are asked for or stored.</description>
+							<files>
+								<folder source="20 AI clients\Other MCP clients" destination="" priority="0" />
+							</files>
+							<typeDescriptor>
+								<type name="Optional" />
+							</typeDescriptor>
+						</plugin>
+					</plugins>
+				</group>
+			</optionalFileGroups>
+		</installStep>
 	</installSteps>
 </config>

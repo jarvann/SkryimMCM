@@ -142,15 +142,14 @@ public class VoiceTools : ToolBase
             return new
             {
                 needsChoice = new[] { "confirmCost" },
+                // FEAT-312: as a question the client can put on a card.
                 questions = new[]
                 {
-                    new
-                    {
-                        parameter = "confirmCost",
-                        askThePlayer = $"Make {texts.Count} line(s) in {useName ?? "this voice"} ({characters:N0} characters)? That uses about {credits:N0} ElevenLabs credits ({model}).{left}",
-                        options = new[] { "confirmCost: true", "no (change or shorten the lines)" },
-                    },
+                    new Question("confirmCost", "Voice cost",
+                        $"Make {texts.Count} line(s) in {useName ?? "this voice"} ({characters:N0} characters)? That uses about {credits:N0} ElevenLabs credits ({model}).{left}",
+                        [Choice.Of("Yes, make them", true), Choice.Of("No (change or shorten the lines)", false)]).ToReply(),
                 },
+                howToAsk = PlayerQuestions.HowToAsk,
                 quota = plan == null ? planWhy : null,
                 note = "Nothing was made yet.",
             };

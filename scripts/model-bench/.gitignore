@@ -1,0 +1,4 @@
+results/
+snapshots/
+.work/
+__pycache__/

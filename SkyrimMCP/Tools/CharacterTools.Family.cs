@@ -26,6 +26,13 @@ public partial class CharacterTools
         ("secrets", "Any family secret? ('none' is fine; the AI keeps it to itself unless the player brings it up.)", []),
     ];
 
+    /// <summary>FEAT-312: a short title per story question, for question cards and forms.</summary>
+    private static readonly Dictionary<string, string> StoryHeaders = new()
+    {
+        ["homeland"] = "Homeland", ["arrival"] = "Arrival", ["standing"] = "Standing", ["wealth"] = "Wealth",
+        ["living"] = "Living", ["lost"] = "Lost", ["rivalries"] = "Rivalries", ["secrets"] = "Secrets",
+    };
+
     /// <summary>The homeland's region of Skyrim: the border nearest it (docs/1.6-plan.md, FEAT-308).</summary>
     private static readonly Dictionary<string, (string Region, string Why)> HomelandRegions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -65,7 +72,8 @@ public partial class CharacterTools
         "the region of Skyrim and the style of home that fit, the homes the family can use now, and the relatives to make (SpawnNpc with family, " +
         "each still asked follower, marriage, attraction and home). reset: true forgets the story. Never invent answers: ask the player.")]
     public async Task<object> FamilyStory(string? homeland = null, string? arrival = null, string? standing = null, string? wealth = null,
-        string? living = null, string? lost = null, string? rivalries = null, string? secrets = null, bool reset = false)
+        string? living = null, string? lost = null, string? rivalries = null, string? secrets = null, bool reset = false,
+        McpServer? server = null, CancellationToken cancellationToken = default)
     {
         var appearance = await _pipe.SendRequestAsync("get_appearance");
         var cid = appearance?["characterId"]?.ToString();
@@ -91,6 +99,8 @@ public partial class CharacterTools
             if (key is "standing" or "wealth" && !options.Contains(answer, StringComparer.OrdinalIgnoreCase))
                 return new { error = $"{key} must be one of: {string.Join(", ", options)}." };
             if (key is "standing" or "wealth") answer = answer.ToLowerInvariant();
+            if (key == "homeland" && answer.StartsWith("somewhere else", StringComparison.OrdinalIgnoreCase))
+                return new { error = "homeland: ask the player to name the place (their own words), then pass that." };
             if (key == "homeland" && options.FirstOrDefault(o => o.Equals(answer, StringComparison.OrdinalIgnoreCase)) is { } known) answer = known;
             story[key] = answer;
         }
@@ -108,12 +118,44 @@ public partial class CharacterTools
             var options = next.Key == "homeland" && race != null && RaceHomelands.TryGetValue(race, out var usual)
                 ? next.Options.OrderBy(o => o == usual ? 0 : 1).ToArray()
                 : next.Options;
+            // Free-text questions are asked in conversation, in the player's own words.
+            if (options.Length == 0)
+                return new
+                {
+                    story,
+                    next = new { parameter = next.Key, askThePlayer = next.Question, ownWords = true },
+                    left = open.Count,
+                    note = "Ask the player in conversation, one question at a time, and record their answer. Never answer for them.",
+                };
+
+            // FEAT-312: fixed choices go on a card, or the client's own form when it has one. A homeland not listed is the player's to name.
+            var question = new Question(next.Key, StoryHeaders[next.Key], next.Question,
+                options.Select(o => o.StartsWith("somewhere else", StringComparison.Ordinal) ? Choice.Of("Somewhere else", "somewhere else") : Choice.Of(o)).ToList(),
+                OwnAnswer: next.Key == "homeland");
+            var form = await PlayerQuestions.AskWithForm(server, "SkyLink: the family story. " + next.Question + " (Close this to answer in the chat instead.)",
+                [question], cancellationToken);
+            if (form.Answers != null && form.Text(next.Key) is { } picked)
+            {
+                if (picked == "somewhere else")
+                    return new
+                    {
+                        story,
+                        next = new { parameter = next.Key, askThePlayer = "The player picked 'somewhere else': where does the family come from? (Their own words.)", ownWords = true },
+                        left = open.Count,
+                        note = "Ask the player in conversation and record their answer. Never answer for them.",
+                    };
+                given[next.Key] = picked;
+                return await FamilyStory(given["homeland"], given["arrival"], given["standing"], given["wealth"], given["living"], given["lost"],
+                    given["rivalries"], given["secrets"], false, server, cancellationToken);
+            }
             return new
             {
                 story,
-                next = new { parameter = next.Key, askThePlayer = next.Question, options },
+                next = question.ToReply(),
                 left = open.Count,
-                note = "Ask the player in conversation, one question at a time, and record their answer. Never answer for them.",
+                howToAsk = PlayerQuestions.HowToAsk,
+                form = form.Note,
+                note = "One question at a time; record the player's answer. Never answer for them.",
             };
         }
 

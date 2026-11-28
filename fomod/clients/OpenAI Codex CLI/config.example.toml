@@ -1,0 +1,6 @@
+# Add to %USERPROFILE%\.codex\config.toml (replace <SKYRIM_PATH>). 'dotnet SkyLinkLauncher.dll --setup' does it for you.
+[mcp_servers.skylink]
+command = 'dotnet'
+args = ['<SKYRIM_PATH>\Data\SKSE\Plugins\SkyLinkAI_Launcher\SkyLinkLauncher.dll']
+startup_timeout_sec = 30
+tool_timeout_sec = 600

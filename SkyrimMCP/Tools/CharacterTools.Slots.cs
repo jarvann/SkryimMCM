@@ -79,7 +79,9 @@ public partial class CharacterTools
             },
             holders,
             needsChoice = new[] { "slot" },
-            questions = new[] { new { parameter = "slot", askThePlayer = $"All {total} {kind} slots are taken. What should happen for {name}?", options } },
+            // FEAT-312: as a question the client can put on a card.
+            questions = new[] { new Question("slot", "Slots full", $"All {total} {kind} slots are taken. What should happen for {name}?", options.Select(Choice.Of).ToList()).ToReply() },
+            howToAsk = PlayerQuestions.HowToAsk,
             note = "Ask the player; don't remove anyone without their word. Characters made by another player character are in that character's saves: " +
                    "removing them from here frees the slot, but those saves then show them with a blank face.",
         };

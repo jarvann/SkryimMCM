@@ -61,6 +61,12 @@ class Program
             Environment.ExitCode = Face.FaceCheck.Run(args);
             return;
         }
+        // FEAT-298/312: `--self-check` runs the game-free checks of token estimates, tool sets and question cards.
+        if (args.Length >= 1 && args[0] == "--self-check")
+        {
+            Environment.ExitCode = SelfCheck.Run();
+            return;
+        }
         if (args.Length >= 2 && args[0] == "--scan-save")
         {
             foreach (var path in args.Skip(1))
@@ -100,10 +106,16 @@ class Program
                 // Tells the AI to check the guidebook (UESP) before answering game help questions (FEAT-221).
                 options.ServerInstructions = Tools.GuidebookTools.ServerInstructions;
             })
+            .AddCallToolFilter(ToolProfiles.Filter)         // FEAT-298: a tool left out of the chosen set says so
             .AddCallToolFilter(ToolParameterCheck.Filter)   // BUG-023
             .AddCallToolFilter(Notifications.Filter)        // FEAT-291
+            .AddCallToolFilter(TokenCare.Filter)            // FEAT-298: reply sizes counted, large ones noted or held
+            .AddListToolsFilter(TokenCare.ListFilter)
             .WithStdioServerTransport()
-            .WithToolsFromAssembly();
+            // FEAT-298: replies written without escaping apostrophes and accents (fewer tokens for the same text).
+            .WithToolsFromAssembly(serializerOptions: TokenCare.Json);
+        // FEAT-298: after the tools are collected, measure their schemas and keep only the chosen set (SKYLINK_TOOLS or toolSet).
+        builder.Services.PostConfigure<McpServerOptions>(ToolProfiles.Apply);
 
         var app = builder.Build();
         // FEAT-294 hook (FEAT-293 connects here): character lines are spoken with the IVoiceSynth registered above; null (none

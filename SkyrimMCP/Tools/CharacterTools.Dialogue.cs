@@ -188,7 +188,10 @@ public partial class CharacterTools
         {
             line = line["id"]?.ToString(), kind = line["kind"]?.ToString(), prompt = line["prompt"]?.ToString(), responses,
             shown = "As notifications in the game (the real dialogue menu shows them once the exported mod is installed).", speech,
-            askThePlayer = $"Keep this line for {name}?", options = new[] { "approve: true (keep it)", "approve: false (not yet)", "rewrite it (WriteCharacterLine with this lineId)" },
+            // FEAT-312: as a question the client can put on a card.
+            question = new Question("approve", "Keep line", $"Keep this line for {name}?",
+                [Choice.Of("Keep it", true), Choice.Of("Not yet", false), Choice.Of("Rewrite it", "rewrite: WriteCharacterLine with this lineId")]).ToReply(),
+            howToAsk = PlayerQuestions.HowToAsk,
         };
     }
 }
