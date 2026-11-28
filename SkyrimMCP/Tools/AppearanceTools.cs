@@ -61,6 +61,16 @@ public partial class AppearanceTools : ToolBase
             // RaceMenu would put its stored hair colour back on the next load (BUG-046).
             await SkyrimMCP.Face.FaceState.RaceMenuSaveTints(_pipe);
         }
+        // Steam test 2026-11-28: a slot character's hair colour is put back from SkyLink's record after every load, so a new colour
+        // set here went back to the old one. Keep it in the record too.
+        if (!string.IsNullOrEmpty(refId) && data?["error"] == null && data?["hairColor"]?["rgb"]?.ToString() is string used
+            && SkyrimMCP.Characters.SlotRegistry.SlotForRef(SkyrimMCP.Characters.SlotRegistry.NormalRef(refId)) is int slot
+            && SkyrimMCP.Characters.SlotRegistry.Load()[slot.ToString()]?.DeepClone() is JsonObject entry)
+        {
+            if (entry["faceData"] is not JsonObject fd) entry["faceData"] = fd = new JsonObject();
+            fd["hairColor"] = used;
+            SkyrimMCP.Characters.SlotRegistry.Reserve(slot, entry);
+        }
         await NotifyInGame("Hair colour changed");
         return DeserializeResponse(data);
     }
