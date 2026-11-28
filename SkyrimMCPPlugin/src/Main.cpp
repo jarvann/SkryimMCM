@@ -188,7 +188,10 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse) {
     SKSE::log::info("SkyrimMCPPlugin v{} (built {}) loading...", SKYLINK_VERSION_STRING,
         SkyrimMCP::BuildInfo::GetBuildTime());
 
-    SKSE::Init(a_skse);
+    // BUG-098 (Steam test 2026-11-28): SKSE::Init sets up CommonLib's own logger by default, which opened SkyrimMCPPlugin.log
+    // anew (emptying it) after InitializeLogging had chosen the second-launch log: a second launch wiped the running game's log.
+    // The logger made above is the only one.
+    SKSE::Init(a_skse, { .log = false });
     SkyrimMCP::SkseInterfaceProxy::Capture(a_skse);  // the logic DLL's SKSE::Init uses this later
 
     // Steam, GOG and downgraded installs all report here; first thing to check in a bug report.
