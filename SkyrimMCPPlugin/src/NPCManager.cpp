@@ -264,23 +264,21 @@ namespace SkyrimMCP::NPCManager {
             }
         }
         // Everyone else in memory: followers left in a cell that isn't loaded are kept (unique NPCs are persistent references).
-        // Pointers are gathered under the form map's lock and checked after it.
+        // Steam 2026-11-28: asking every actor in memory for its faction rank crashed the game (access violation in the game's
+        // own code) right after a save loaded, when some actors are still being built and most have no AI process. Here only
+        // the teammate flag is read (a plain field of the actor), under the form map's lock, and only for initialised,
+        // undeleted actors with a base; faction ranks are asked only of loaded actors (above).
         if (includeUnloaded) {
-            std::vector<RE::Actor*> all;
-            {
-                const auto& [allForms, lock] = RE::TESForm::GetAllForms();
-                RE::BSReadLockGuard readLock(lock);
-                if (allForms) {
-                    for (auto& [id, form] : *allForms) {
-                        if (form && form->GetFormType() == RE::FormType::ActorCharacter) {
-                            if (auto* actor = form->As<RE::Actor>()) all.push_back(actor);
-                        }
-                    }
+            const auto& [allForms, lock] = RE::TESForm::GetAllForms();
+            RE::BSReadLockGuard readLock(lock);
+            if (allForms) {
+                for (auto& [id, form] : *allForms) {
+                    if (!form || form->GetFormType() != RE::FormType::ActorCharacter) continue;
+                    if (!form->IsInitialized() || form->IsDeleted()) continue;
+                    auto* actor = static_cast<RE::Actor*>(form);
+                    if (actor == player || !actor->GetActorBase()) continue;
+                    if (actor->GetActorRuntimeData().boolBits.any(RE::Actor::BOOL_BITS::kPlayerTeammate)) add(actor, "teammate");
                 }
-            }
-            for (auto* actor : all) {
-                if (actor->IsDeleted()) continue;
-                check(actor);
             }
         }
 
@@ -298,13 +296,12 @@ namespace SkyrimMCP::NPCManager {
                 f["baseId"] = base ? std::format("{:08X}", base->GetFormID()) : "";
                 f["name"] = actor->GetName();
                 f["race"] = base && base->GetRace() ? base->GetRace()->GetName() : "unknown";
-                f["level"] = actor->GetLevel();
                 f["isDead"] = actor->IsDead();
                 f["isEssential"] = actor->IsEssential();
-                f["isInCombat"] = actor->IsInCombat();
                 f["followerBy"] = why[actor->GetFormID()];
 
-                const bool loaded = actor->Is3DLoaded();
+                // Only an actor with 3D and an AI process is asked for combat state and health (unloaded ones have no process).
+                const bool loaded = actor->Is3DLoaded() && actor->GetActorRuntimeData().currentProcess;
                 auto* cell = actor->GetParentCell();
                 if (!cell) cell = actor->GetSaveParentCell();
                 auto* world = actor->GetWorldspace();
@@ -327,12 +324,16 @@ namespace SkyrimMCP::NPCManager {
                 }
                 if (!loaded) {
                     ++notLoaded;
-                    f["note"] = "Not loaded: in a cell away from the player. MoveActorTo(refId) brings them to her.";
+                    f["note"] = "Not loaded: in a cell away from the player. MoveActorTo(refId) brings them to the player.";
                 }
 
-                if (avo) {
-                    f["health"] = avo->GetActorValue(RE::ActorValue::kHealth);
-                    f["healthMax"] = Helpers::ActorValueMax(actor, RE::ActorValue::kHealth);
+                if (loaded) {
+                    f["level"] = actor->GetLevel();
+                    f["isInCombat"] = actor->IsInCombat();
+                    if (avo) {
+                        f["health"] = avo->GetActorValue(RE::ActorValue::kHealth);
+                        f["healthMax"] = Helpers::ActorValueMax(actor, RE::ActorValue::kHealth);
+                    }
                 }
                 if (base && base->npcClass) f["class"] = base->npcClass->GetName();
                 followers.push_back(f);
