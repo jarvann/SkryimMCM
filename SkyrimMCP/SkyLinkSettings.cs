@@ -70,6 +70,8 @@ public static class SkyLinkSettings
         ["extraConfigFolders"] = "More folders to search for SKSE plugin config files, as a list, searched first.",
         ["dismissMessageBoxes"] = "Message boxes to close by themselves when they get in the way, as a list of pieces of their text. Only boxes with a single button, and " +
             "only ones the player has agreed to (AnswerMessageBox always: true adds the one on screen).",
+        ["notifications"] = "SkyLink's own in-game notifications (FEAT-291): off, normal (default: the short messages tools send) or verbose " +
+            "(also one naming each tool that changed something in the game). Messages the AI sends with ShowNotification always show.",
         ["creationKitPath"] = "Folder of the Creation Kit (the one with 'Papyrus Compiler'), when GetCreationKit doesn't find it.",
     };
 

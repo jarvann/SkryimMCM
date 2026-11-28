@@ -127,7 +127,7 @@ public partial class RaceMenuTools
                     var pieces = TriFile.Pieces(hostPath);
                     if (pieces == null || pieces.Count < 2)
                     {
-                        notes.Add($"{hostPath}: TRI file not found as a loose file, so the eye mesh (with its lower lashes) was left out.");
+                        notes.Add($"{hostPath}: TRI file not found (loose or in a BSA) or not readable, so the eye mesh (with its lower lashes) was left out.");
                         continue;
                     }
                     var eyeball = pieces[0].Length;
@@ -187,6 +187,8 @@ public partial class RaceMenuTools
             var summary = edits.Select(kv => new
             {
                 host = kv.Key,
+                // FEAT-291: where the host's file was read from, as FindHairstyles says it (loose, bsa, or not found).
+                source = MeshFiles.Source(kv.Key) ?? "not found",
                 part = kv.Value.Host["part"]?.GetValue<string>(),
                 verticesMoved = kv.Value.Offsets.Count,
                 largestMove = Math.Round(kv.Value.Offsets.Values.Max(o => Math.Sqrt(o[0] * o[0] + o[1] * o[1] + o[2] * o[2])), 4),

@@ -856,7 +856,7 @@ public class UtilityTools : ToolBase
 
     [McpServerTool]
     [Description("Set one SkyLink setting (see GetSkyLinkSettings for the list): skyrimPath, dataPath, mo2Path, mo2Profile, " +
-        "resaverPath, resaverppPath, creationKitPath, xeditPath, lootPath, extraConfigFolders (comma-separated folders), or dismissMessageBoxes (adds one piece of " +
+        "resaverPath, resaverppPath, creationKitPath, xeditPath, lootPath, notifications (off / normal / verbose), extraConfigFolders (comma-separated folders), or dismissMessageBoxes (adds one piece of " +
         "a message box's text, with the player's agreement). An empty value removes the setting. Folders must exist. " +
         "Use this for MO2 or Wabbajack setups where config files aren't in the game's own Data folder.")]
     public Task<object> SetSkyLinkSetting(string key, string? value = null)
@@ -884,6 +884,14 @@ public class UtilityTools : ToolBase
             var list = settings[key] as JsonArray ?? [];
             if (!list.Any(x => x?.ToString() == piece)) list.Add(piece);
             settings[key] = list.DeepClone();
+        }
+        else if (key == "notifications")
+        {
+            // FEAT-291: a level, not a folder.
+            var level = value.Trim().ToLowerInvariant();
+            if (level is not (Notifications.Off or Notifications.Normal or Notifications.Verbose))
+                return Task.FromResult<object>(new { error = "notifications must be off, normal or verbose" });
+            settings[key] = level;
         }
         else if (key == "mo2Profile")
         {
