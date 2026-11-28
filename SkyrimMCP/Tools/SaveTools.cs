@@ -139,11 +139,16 @@ public class SaveTools : ToolBase
     /// can refuse saves (survival and save-limiting mods; seen twice on 2026-11-19), so a missing file is reported as not saved.
     /// Returns null when it started, or the reason it didn't.
     /// </summary>
-    internal static async Task<string?> RequestSave(IPipeClient pipe, string name) => (await RequestSaveEx(pipe, name)).error;
+    internal static async Task<string?> RequestSave(IPipeClient pipe, string name, bool ignoreSaveRules = false) =>
+        (await RequestSaveEx(pipe, name, ignoreSaveRules)).error;
 
-    /// <summary>As RequestSave, also saying whether a drawn weapon or spell was sheathed first.</summary>
-    internal static async Task<(string? error, bool sheathed)> RequestSaveEx(IPipeClient pipe, string name)
+    /// <summary>
+    /// As RequestSave, also saying whether a drawn weapon or spell was sheathed first. FEAT-289: refused, with the mod and its rule,
+    /// while a save-limiting mod (or the game) has saving switched off, unless the player asked to save anyway (ignoreSaveRules).
+    /// </summary>
+    internal static async Task<(string? error, bool sheathed)> RequestSaveEx(IPipeClient pipe, string name, bool ignoreSaveRules = false)
     {
+        if (!ignoreSaveRules && await SaveRules.Check(pipe, full: false) is { Blocked: true } rules) return (rules.Refusal, false);
         // BUG-122: named the game's way so the Load menu lists it under the character; plain label when there's no ID.
         var fileName = await GameStyleFileName(pipe, name) ?? name;
         var file = Path.Combine(SaveFolder(), fileName + ".ess");
@@ -192,8 +197,8 @@ public class SaveTools : ToolBase
         }
         catch (Exception) { }
         var observed = seen.Count > 0 ? " Right now: " + string.Join("; ", seen) + "." : "";
-        return ($"the game didn't save '{name}' (no file after two requests, 12 seconds{(sheathed ? "; a drawn weapon was sheathed first" : "")}).{observed} Otherwise most likely a mod blocked it: survival or " +
-               "save-limiting mods (Survival Mode, SaveReminder and the like) refuse saves under their own rules, console saves included; " +
+        return ($"the game didn't save '{name}' (no file after two requests, 12 seconds{(sheathed ? "; a drawn weapon was sheathed first" : "")}).{observed} Otherwise most likely a mod blocked it: some " +
+               "save-limiting mods refuse saves under their own rules, console saves included (GetSaveRules lists the save-related mods and their settings); " +
                "the game also won't save in combat, during a load or while another save is being written. In some load orders a drawn " +
                "weapon or readied spell blocks it too: SkyLink sheathes before saving, so check it stayed sheathed. Nothing else was done.", sheathed);
     }
@@ -256,6 +261,32 @@ public class SaveTools : ToolBase
                          flood = s.SuspendedStacks1 + s.SuspendedStacks2 >= 1000 ? true : (bool?)null };
         }
         catch (Exception ex) { return new { error = ex.Message }; }
+    }
+
+    [McpServerTool]
+    [Description("Why can't I save? (FEAT-289) Reads the save rules in force: whether the game has saving switched off right now " +
+        "(Game.SetInChargen, which save-limiting mods use: Save Restrictions, bed- and inn-only saving mods; the opening does too), " +
+        "the rules of known save-limiting mods in plain words (Save Restrictions' saveRestrictions.toml), other mods with save in " +
+        "their name and their save settings (MCM Helper). SaveGame, CheckSave, CleanAndReload and RestartGame check the same switch " +
+        "before saving and refuse while it is off, naming the rule; they save anyway only with ignoreSaveRules: true, which needs " +
+        "the player to ask for it. Read-only.")]
+    public async Task<object> GetSaveRules()
+    {
+        var r = await SaveRules.Check(_pipe, full: true);
+        if (!r.Asked) return new { error = "The game didn't answer (not running, or a loading screen), so the save rules couldn't be read." };
+        return new
+        {
+            savingAllowedNow = !r.Blocked,
+            summary = r.Blocked ? r.Refusal
+                : r.Rules.Count > 0 ? "Saving is allowed here right now. The rules in force: " + string.Join("; ", r.Rules.Select(x => $"{x.Mod}: {x.Text}")) + "."
+                : "Saving is allowed here right now; no save-limiting rule is switched on.",
+            waitingDisabledByScript = r.WaitingDisabled == true ? true : (bool?)null,
+            rules = r.Rules.Count > 0 ? r.Rules : null,
+            saveRelatedMods = r.SaveMods.Count > 0 ? r.SaveMods : null,
+            modSettings = r.Settings.Count > 0 ? r.Settings : null,
+            note = "Only the game's own switch is enforced: mods that block saving some other way (a hook on the save itself) aren't seen " +
+                   "until a save fails, and SaveGame then reports it. The game itself also refuses saves in combat and during loads.",
+        };
     }
 
     [McpServerTool]
@@ -369,8 +400,9 @@ public class SaveTools : ToolBase
         "it scans that save (ListSaves shows them). Reports: script stacks stored in the save (running threads and queued calls " +
         "by function and mod: a big queue is the usual FPS killer), script leftovers from removed or changed mods (undefined " +
         "scripts and instances), unattached instances, plugins the save uses that aren't loaded now, and sizes. Read-only: " +
-        "nothing is cleaned. Use it after StackReport when the player reports slowdowns or FPS drops.")]
-    public async Task<object> CheckSave(string? saveName = null)
+        "nothing is cleaned. Use it after StackReport when the player reports slowdowns or FPS drops. With no saveName, a " +
+        "save-limiting mod's rules apply to the check save (see SaveGame's ignoreSaveRules).")]
+    public async Task<object> CheckSave(string? saveName = null, bool ignoreSaveRules = false)
     {
         string? path;
         string? made = null;
@@ -378,7 +410,7 @@ public class SaveTools : ToolBase
         {
             if (await SafetyBlock("save") is string blocked) return new { error = blocked };
             made = $"SkyLink_Check_{DateTime.Now:yyyyMMdd-HHmmss}";
-            if (await RequestSave(_pipe, made) is string notStarted) return new { error = $"Couldn't save for the check: {notStarted}" };
+            if (await RequestSave(_pipe, made, ignoreSaveRules) is string notStarted) return new { error = $"Couldn't save for the check: {notStarted}" };
             // Under the bridge's 80-second limit: a long save is reported, not waited out.
             path = await WaitForCompleteSave(SavedFile(made), TimeSpan.FromSeconds(50));
             if (path == null)
@@ -814,9 +846,10 @@ public class SaveTools : ToolBase
         "it only saves, checks and shows what would be cleaned and what could break. Editing a save is risky: explain the risks " +
         "and get the player's agreement before confirm=true. The fresh save is kept as the way back. Refused in menus, combat, " +
         "scenes and other states where a load isn't safe. Run StackReport after it to see whether the pile-up is gone or returns. " +
-        "cleaner and wholeScript as for CleanSave (ReSaver or ReSaver++; the reply names the one that ran).")]
+        "cleaner and wholeScript as for CleanSave (ReSaver or ReSaver++; the reply names the one that ran). A save-limiting mod's " +
+        "rules apply to the way-back save (see SaveGame's ignoreSaveRules).")]
     public async Task<object> CleanAndReload(string? stacks = null, string levels = "safe", bool confirm = false, string? previewSave = null,
-        string cleaner = "auto", bool wholeScript = false)
+        string cleaner = "auto", bool wholeScript = false, bool ignoreSaveRules = false)
     {
         if (await SafetyBlock("move") is string blocked) return new { error = blocked };
         string made;
@@ -830,7 +863,7 @@ public class SaveTools : ToolBase
         else
         {
             made = $"SkyLink_BeforeClean_{DateTime.Now:yyyyMMdd-HHmmss}";
-            if (await RequestSave(_pipe, made) is string notStarted) return new { error = $"Couldn't make the way-back save: {notStarted} Nothing was cleaned." };
+            if (await RequestSave(_pipe, made, ignoreSaveRules) is string notStarted) return new { error = $"Couldn't make the way-back save: {notStarted} Nothing was cleaned." };
             path = await WaitForCompleteSave(SavedFile(made), TimeSpan.FromSeconds(50));
             if (path == null) return new { error = $"Saving as {made}: the file wasn't complete after 55 seconds; nothing was cleaned. Run CleanAndReload again with previewSave=\"{made}\" once it exists." };
         }

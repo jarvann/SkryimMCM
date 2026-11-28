@@ -341,8 +341,10 @@ public class UtilityTools : ToolBase
         "co-save record and puts it back on load (BUG-091). The file is named the game's way (Save<n>_<character ID>_..._<saveName>_...) " +
         "so the game's Load menu lists it under the character, shown there by location and date; SkyLink's tools (LoadSave, ListSaves, " +
         "CheckSave) take saveName as the label (BUG-122). An existing save is never replaced unless overwrite is true. For a save to keep with no mods involved, save from the game menu. " +
+        "FEAT-289: refused while a save-limiting mod (or the game) has saving switched off here, naming the rule (GetSaveRules " +
+        "explains); ignoreSaveRules: true saves anyway, only when the player asks for that after being told. " +
         "CAUTION: Always save before performing risky operations like quest stage manipulation or teleporting.")]
-    public async Task<object> SaveGame(string? saveName = null, bool overwrite = false)
+    public async Task<object> SaveGame(string? saveName = null, bool overwrite = false, bool ignoreSaveRules = false)
     {
         if (string.IsNullOrWhiteSpace(saveName)) saveName = $"SkyLink_{DateTime.Now:yyyyMMdd-HHmmss}";
         saveName = string.Join("_", saveName.Split(Path.GetInvalidFileNameChars()));
@@ -352,7 +354,7 @@ public class UtilityTools : ToolBase
         if (!overwrite && existing != null)
             return new { success = false, error = $"A save called {saveName} already exists ({Path.GetFileNameWithoutExtension(existing)}). Use another name, or overwrite: true to replace it (with the player's agreement)." };
 
-        var (notStarted, sheathed) = await SaveTools.RequestSaveEx(_pipe, saveName);
+        var (notStarted, sheathed) = await SaveTools.RequestSaveEx(_pipe, saveName, ignoreSaveRules);
         if (notStarted != null) return new { success = false, error = notStarted };
         // BUG-122: each save gets a new game-style file name, so replacing one means removing the one it replaces.
         var written = SaveTools.SavedFile(saveName);

@@ -449,6 +449,15 @@ namespace SkyrimMCP::Helpers {
         result["isInKillMove"] = state.isInKillMove;
         result["isInDialogue"] = state.isInDialogue;
         result["isSaving"] = state.isSaving;
+        // FEAT-289: Game.SetInChargen(abDisableSaving, abDisableWaiting, ...) sets these flags. Save-limiting mods use them
+        // (Save Restrictions sets kDisableSaving outside the places it allows; bed-only mods the same), and so does the opening.
+        // A console or SkyLink save doesn't check them, so the server does before saving.
+        if (auto* player = RE::PlayerCharacter::GetSingleton()) {
+            const auto flags = player->GetGameStatsData().byCharGenFlag;
+            result["savingDisabledByScript"] = flags.all(RE::PlayerCharacter::ByCharGenFlag::kDisableSaving);
+            result["waitingDisabledByScript"] = flags.all(RE::PlayerCharacter::ByCharGenFlag::kDisableWaiting);
+        }
+        if (auto* ui = RE::UI::GetSingleton()) result["menuSavingAllowed"] = ui->IsSavingAllowed();
         if (!state.warning.empty()) result["warning"] = state.warning;
         // FEAT-259: whether the player can be moved (Teleport, studio trips), and why not.
         auto freeState = CheckPlayerFree();
