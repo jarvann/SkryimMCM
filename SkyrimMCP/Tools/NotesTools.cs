@@ -46,8 +46,12 @@ public class NotesTools : ToolBase
     [Description("Add a note or goal for this character. kind: 'note' (default) or 'goal'. " +
         "Use goals for things the player wants to achieve (\"finish the Thieves Guild\", \"find a better bow\"); " +
         "notes for things to remember (\"left the Dawnguard armor in the Breezehome chest\"). " +
-        "tags (optional, comma-separated) such as a quest, location or NPC name, to match against later.")]
-    public async Task<object> AddNote(string text, string kind = "note", string? tags = null, string? character = null)
+        "tags (optional, comma-separated) such as a quest, location or NPC name, to match against later. FEAT-285: when a journal " +
+        "mod with a notes API is installed (Dynamic Book Framework: its books), the note is also written into it in game " +
+        "(journalBook: which book, by title; default one named like a journal); inGame: false keeps it out of the game. " +
+        "GetJournal shows which journal mod can take notes. The notes file is always written.")]
+    public async Task<object> AddNote(string text, string kind = "note", string? tags = null, string? character = null,
+        bool inGame = true, string? journalBook = null)
     {
         if (string.IsNullOrWhiteSpace(text)) return new { error = "text is empty" };
         kind = kind.Trim().ToLowerInvariant();
@@ -73,7 +77,38 @@ public class NotesTools : ToolBase
             notes.Add(note);
             return true;
         });
-        return DeserializeResponse(new JsonObject { ["character"] = who.Name, ["added"] = note.DeepClone() });
+        var reply = new JsonObject { ["character"] = who.Name, ["added"] = note.DeepClone() };
+        if (inGame) reply["inGame"] = await WriteInGame(note, journalBook);
+        return DeserializeResponse(reply);
+    }
+
+    // FEAT-285: the note in the game's own journal mod, when one can take it; what happened, for the reply.
+    async Task<JsonNode> WriteInGame(JsonObject note, string? journalBook)
+    {
+        List<JournalMods.Info> mods;
+        try { mods = await JournalMods.Find(_pipe); }
+        catch (ModelContextProtocol.McpException ex) { return new JsonObject { ["written"] = false, ["why"] = "The game isn't reachable, so the note is only in SkyLink's notes file: " + ex.Message }; }
+        var writer = mods.FirstOrDefault(m => m.CanTakeNotes);
+        if (writer == null)
+            return new JsonObject
+            {
+                ["written"] = false,
+                ["why"] = mods.Count == 0 ? "No journal mod is installed, so the note is only in SkyLink's notes file (GetNotes reads it)."
+                    : $"None of the journal mods here can take notes ({string.Join("; ", mods.Select(m => $"{m.Name}: {m.Note}"))}); the note is only in SkyLink's notes file.",
+            };
+        var book = JournalMods.PickBook(writer.Books, journalBook);
+        if (book == null)
+            return new JsonObject { ["written"] = false, ["why"] = $"No book called '{journalBook}' in {writer.Name}. Its books: {string.Join(", ", writer.Books)}." };
+        var kind = note["kind"]?.GetValue<string>() == "goal" ? "Goal: " : "";
+        var entry = $"{kind}{note["text"]?.GetValue<string>()}";
+        if (await JournalMods.AppendToBook(_pipe, book, entry) is string failed)
+            return new JsonObject { ["written"] = false, ["mod"] = writer.Name, ["book"] = book, ["why"] = $"{writer.Name} refused the entry: {failed}" };
+        await NotifyInGame($"Note added to {book}");
+        return new JsonObject
+        {
+            ["written"] = true, ["mod"] = writer.Name, ["book"] = book,
+            ["note"] = "Shows the next time the book is opened. It belongs to the save made next: loading an older save shows the book without it.",
+        };
     }
 
     [McpServerTool]
