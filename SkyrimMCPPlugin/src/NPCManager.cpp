@@ -1,4 +1,5 @@
 #include "NPCManager.h"
+#include "BehaviourManager.h"
 #include "Helpers.h"
 
 #include <RE/Skyrim.h>
@@ -997,7 +998,10 @@ namespace SkyrimMCP::NPCManager {
                     }
                 }
             }
-            result["slots"].push_back({{"slot", slot}, {"used", used}, {"changed", changed}, {"colours", colours}});
+            json slotReport = {{"slot", slot}, {"used", used}, {"changed", changed}, {"colours", colours}};
+            // FEAT-295: the character's routine (packages, their hours and its places), which saves don't keep for sure.
+            if (used) if (auto behaviour = BehaviourManager::Reapply(entry, npc); !behaviour.is_null()) slotReport["behaviour"] = behaviour;
+            result["slots"].push_back(slotReport);
             if ((changed || colours) && used && entry.contains("refId") && entry["refId"].is_string()) {
                 RE::TESForm* r = nullptr;
                 try { r = RE::TESForm::LookupByID(Helpers::ParseFormId(entry["refId"].get<std::string>())); } catch (...) {}

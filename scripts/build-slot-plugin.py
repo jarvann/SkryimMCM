@@ -4,7 +4,8 @@ normally, and the Player Family faction (FEAT-304, plugin/family-ranks.json).
 
 Runs SkyLink's own CreatePlugin through the deployed server (scripts/mcp-call.py), then copies the result to plugin/SkyLinkAI.esp,
 which the release ships as an optional FOMOD file. Object IDs are fixed (slots from 0x800, the faction
-0xA00, dialogue later from 0xA10) and must never change once released: saves refer to them.
+0xA00, dialogue later from 0xA10, FEAT-295's behaviour keywords and packages from 0xB00) and must never change once released: saves
+refer to them. The packages are copies of the game's own, read from Skyrim.esm by the server.
 
     scripts/build-slot-plugin.py            # dry run: what would be written, and the round-trip check
     scripts/build-slot-plugin.py --write    # write plugin/SkyLinkAI.esp
@@ -29,6 +30,29 @@ BASE = {
 }
 VOICE = {True: "Skyrim.esm|0x00013ADD", False: "Skyrim.esm|0x00013AD2"}  # EvenToned: both have follower lines
 
+# FEAT-295: a made character's routine. Kept in step with SkyrimMCP/Characters/Behaviour.cs and BehaviourManager.cpp.
+PLACES = ["Home", "Sleep", "Work", "Guard"]  # keywords 0xB00-0xB03: the character's linked reference to each place
+BEHAVIOUR_SLOTS, STRIDE = 16, 8               # packages from 0xB10, eight object IDs per behaviour slot (six used)
+# name, game package copied (Skyrim.esm), place, radius, default hour (-1: any time), minutes
+ACTIVITIES = [("Sleep", 0x10DEB5, "Sleep", 1500, 22, 480),       # DefaultSleepEditorLoc22x6
+              ("Breakfast", 0x0FFF3A, "Home", 800, 7, 60),       # DefaultEatEditorLoc6x1NOUNLOCK
+              ("Dinner", 0x0FFF3A, "Home", 800, 18, 60),
+              ("Work", 0x0DD837, "Work", 600, 8, 600),           # DefaultSandboxLinkCustom02512
+              ("Guard", 0x10EB26, "Guard", 128, 8, 720),         # DefaultHoldPositionLinkedRef512
+              ("Home", 0x0DD837, "Home", 800, -1, 0)]
+
+
+def behaviour_records():
+    out = [{"type": "KYWD", "objectId": f"{0xB00 + i:X}", "editorId": f"SkyLinkPlace{p}"} for i, p in enumerate(PLACES)]
+    for slot in range(BEHAVIOUR_SLOTS):
+        for i, (name, template, place, radius, hour, minutes) in enumerate(ACTIVITIES):
+            rec = {"type": "PACK", "objectId": f"{0xB10 + slot * STRIDE + i:X}", "editorId": f"SkyLinkB{slot:02d}{name}",
+                   "template": f"Skyrim.esm|0x{template:08X}", "location": {"kind": "linkedRef", "target": f"SkyLinkPlace{place}", "radius": radius}}
+            if hour >= 0:
+                rec["schedule"] = {"hour": hour, "minutes": minutes}
+            out.append(rec)
+    return out
+
 
 def records():
     out = []
@@ -43,6 +67,7 @@ def records():
                 "ranks": [{"rank": r["rank"], **({"male": r["role"]} if r.get("sex") != "female" else {}),
                            **({"female": r["role"]} if r.get("sex") != "male" else {})} for r in ranks],
                 "relations": [{"faction": "this", "reaction": 2}, {"faction": "Skyrim.esm|0x00000DB1", "reaction": 2}]})  # allies of each other and the player
+    out += behaviour_records()
     return out
 
 

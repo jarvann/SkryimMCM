@@ -309,6 +309,9 @@ public class PluginTools : ToolBase
         "\"scripts\":[{\"name\":\"MyQuestScript\",\"properties\":[{\"name\":\"Count\",\"type\":\"int\",\"value\":3}," +
         "{\"name\":\"PlayerRef\",\"type\":\"object\",\"value\":\"Skyrim.esm|0x00000014\"},{\"name\":\"MyGlobal\",\"type\":\"object\",\"value\":\"MyGlobal\"}]}]}. " +
         "Property types: int, float, bool, string, object (Plugin.esm|FormID, or the editor ID of a record made in the same call). " +
+        "Also NPC_, FACT, KYWD ({\"type\":\"KYWD\",\"editorId\":\"MyKeyword\"}) and PACK, a copy of one of the game's packages with its own " +
+        "place and hours: {\"type\":\"PACK\",\"editorId\":\"MySleep\",\"template\":\"Skyrim.esm|0x0010DEB5\",\"location\":{\"kind\":" +
+        "\"linkedRef|nearRef|alias|editorLocation|self\",\"target\":\"MyKeyword\",\"radius\":1500},\"schedule\":{\"hour\":22,\"minutes\":480}}. " +
         "masters: plugins it depends on (plugins named in object properties are added); put in load order. light (default true) " +
         "makes it ESL-flagged (up to 4,095 records, object IDs from 0x800). dryRun (default true) builds it in memory and reports " +
         "what would be written; dryRun false writes the file. Either way the result is read back with the plugin reader (round " +
@@ -354,7 +357,7 @@ public class PluginTools : ToolBase
                     Name = name, Author = author, Description = description, Light = light || ext == ".esl",
                     Masters = (masters ?? []).SelectMany(m => m.Split(',')).Select(m => m.Trim()).Where(m => m.Length > 0).ToList(),
                     Records = parsed,
-                }, Position);
+                }, Position, reference => GameRecords.Read(reference, type: "PACK"));
             }
             catch (ArgumentException ex) { return new { error = ex.Message }; }
 
