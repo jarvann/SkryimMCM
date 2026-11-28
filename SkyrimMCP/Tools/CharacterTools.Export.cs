@@ -32,7 +32,8 @@ public partial class CharacterTools
         "character's own lines (WriteCharacterLine) as real dialogue with their voice files, spoken or silent. behaviour (default true when set): " +
         "the routine from SetCharacterBehaviour. To see it: install it, remove the spawned one, start a save.")]
     public async Task<object> ExportCharacter(string refId, string modName, string? author = null, string outfit = "worn", bool? follower = null,
-        string? home = null, int textureSize = 1024, bool? family = null, bool? marryable = null, bool dryRun = true, bool? dialogue = null, bool? behaviour = null)
+        string? home = null, int textureSize = 1024, bool? family = null, bool? marryable = null, bool dryRun = true, bool? dialogue = null, bool? behaviour = null,
+        McpServer? server = null, CancellationToken cancellationToken = default)
     {
         modName = (modName ?? "").Trim();
         if (modName.EndsWith(".esp", StringComparison.OrdinalIgnoreCase)) modName = modName[..^4];
@@ -75,7 +76,13 @@ public partial class CharacterTools
         if (CharacterChoices.Ask(data["name"]?.ToString() ?? "The character", follower, marryable, familyRole,
                 "Nothing was written. Ask the player, then export again with them set.", askFamily: true, family: family,
                 current: (InFaction("Skyrim.esm|05C84D"), InFaction("Skyrim.esm|019809")), roleMarryable: roleMarryable) is { } ask)
-            return ask;
+        {
+            // FEAT-312: the client's own form when it has one; the answers go back through the same checks (no second form).
+            var form = await PlayerQuestions.AskWithForm(server, ask.FormMessage, ask.Questions, cancellationToken);
+            if (form.Answers == null) return ask.ToReply(form.Note);
+            return await ExportCharacter(refId, modName, author, outfit, form.Bool("follower") ?? follower, home, textureSize,
+                form.Bool("family") ?? family, form.Bool("marryable") ?? marryable, dryRun, dialogue, behaviour, server: null, cancellationToken);
+        }
         var isFollower = follower == true;
         var marry = marryable == true && !(familyRole != null && family == true && !roleMarryable);
         if (isFollower && data["voiceHasFollowerLines"]?.GetValue<bool>() == false)

@@ -144,7 +144,16 @@ public partial class CharacterTools
     public async Task<object> SetHome(string refId, string? home = null)
     {
         var (homes, cid, error) = await HomeChoices();
-        if (string.IsNullOrWhiteSpace(home)) return new { choices = HomeOptionNames(homes, cid), houses = error, note = CharacterChoices.HouseNote };
+        // FEAT-312: the choices as a question the client can put on a card.
+        if (string.IsNullOrWhiteSpace(home))
+            return new
+            {
+                question = new Question("home", "Home", "Where does this character live?",
+                    HomeOptionNames(homes, cid).Select(o => o.StartsWith("here", StringComparison.OrdinalIgnoreCase) ? Choice.Of("Here, where they stand", "here") : Choice.Of(o)).ToList()).ToReply(),
+                howToAsk = PlayerQuestions.HowToAsk,
+                houses = error,
+                note = CharacterChoices.HouseNote,
+            };
         string? role = null;
         if (SlotRegistry.SlotForRef(refId.Trim()) is int slot) role = SlotRegistry.Load()[slot.ToString()]?["family"]?.GetValue<string?>();
         return await ApplyHome(refId.Trim(), home, role);
@@ -160,8 +169,16 @@ public partial class CharacterTools
         if (!string.IsNullOrWhiteSpace(remove))
             return FamilyHomes.Remove(cid, remove.Trim()) ? new { removed = remove.Trim(), familyHomes = FamilyHomes.Of(cid) } : new { error = $"No family home called {remove}." };
         if (string.IsNullOrWhiteSpace(home))
-            return new { familyHomes = FamilyHomes.Of(cid), choices = homes.Select(h => h.Kind == "skylink" ? $"{h.Name} (SkyLink home)" : h.Name), houses = error,
-                note = homes.Count == 0 ? "The player owns no house yet: buy one, or build a SkyLink home (BuildHomeLayout)." : null };
+            return new
+            {
+                familyHomes = FamilyHomes.Of(cid),
+                // FEAT-312: the choices as a question the client can put on a card.
+                question = homes.Count == 0 ? null : new Question("home", "Family home", "Which home should the family have?",
+                    homes.Select(h => Choice.Of(h.Kind == "skylink" ? $"{h.Name} (SkyLink home)" : h.Name)).ToList()).ToReply(),
+                howToAsk = homes.Count == 0 ? null : PlayerQuestions.HowToAsk,
+                houses = error,
+                note = homes.Count == 0 ? "The player owns no house yet: buy one, or build a SkyLink home (BuildHomeLayout)." : CharacterChoices.HouseNote,
+            };
         if (ResolveHome(home, homes, null) is not { } chosen || home.Trim().StartsWith("family", StringComparison.OrdinalIgnoreCase))
             return new { error = $"No house or SkyLink home called {home}.", choices = homes.Select(h => h.Name) };
         FamilyHomes.Add(cid, new JsonObject { ["name"] = chosen.Name, ["kind"] = chosen.Kind, ["ref"] = chosen.Ref, ["location"] = chosen.Location }, main);

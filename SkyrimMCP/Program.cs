@@ -61,6 +61,12 @@ class Program
             Environment.ExitCode = Face.FaceCheck.Run(args);
             return;
         }
+        // FEAT-298/312: `--self-check` runs the game-free checks of token estimates, tool sets and question cards.
+        if (args.Length >= 1 && args[0] == "--self-check")
+        {
+            Environment.ExitCode = SelfCheck.Run();
+            return;
+        }
         if (args.Length >= 2 && args[0] == "--scan-save")
         {
             foreach (var path in args.Skip(1))

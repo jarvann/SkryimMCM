@@ -23,7 +23,7 @@ public partial class CharacterTools
         "recorded, with anything still to decide. how 'standalone': its own mod made with ExportCharacter (which asks its own questions), " +
         "in every save and new game with no SkyLink needed, but a new person there: this save's bond (marriage, follower state, what it " +
         "carries) stays with the live one, which is removed afterwards (RemoveSpawnedNpc) so there aren't two. refId: the character.")]
-    public async Task<object> FinalizeCharacter(string refId, string? how = null)
+    public async Task<object> FinalizeCharacter(string refId, string? how = null, McpServer? server = null, CancellationToken cancellationToken = default)
     {
         refId = refId.Trim();
         how = how?.Trim().ToLowerInvariant();
@@ -121,11 +121,23 @@ public partial class CharacterTools
                     "SkyLink's later care: face rebuilds and hair changes then happen by editing the mod.",
                 }.OfType<string>(),
             };
+            // FEAT-312: a card for clients with a question tool; the client's own form (with each route's cost spelled out) when it has one.
+            var card = new Question("how", "Finalize", $"How should {name} be finalized?",
+                [Choice.Of("Live: stays in this save, with SkyLink", "live"), Choice.Of("Standalone: own mod, every save, no SkyLink", "standalone")]);
+            var formMessage = $"SkyLink: how should {name} be finalized?\n" +
+                $"Live: {live.what} Needs: {string.Join(" ", live.needs)} Loses: {string.Join(" ", live.loses)}\n" +
+                $"Standalone: {standalone.what} Needs: {string.Join(" ", standalone.needs)} Loses: {string.Join(" ", standalone.loses)}\n" +
+                "(Close this to talk it over in the chat instead.)";
+            var form = await PlayerQuestions.AskWithForm(server, formMessage, [card], cancellationToken);
+            if (form.Answers != null && form.Text("how") is { } picked) return await FinalizeCharacter(refId, picked, server: null, cancellationToken);
             return new
             {
                 character = name, now, needsChoice = true,
                 question = $"How should {name} be finalized? Live: they stay in this save as they are, with SkyLink. Standalone: their own mod, in every save without SkyLink, as a new person.",
                 choices = new object[] { live, standalone },
+                card = card.ToReply(),
+                howToAsk = "Explain both routes (what each needs, keeps and loses) first. " + PlayerQuestions.HowToAsk,
+                form = form.Note,
                 next = "Ask the player, then FinalizeCharacter with how 'live' or 'standalone'.",
             };
         }

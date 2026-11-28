@@ -100,12 +100,13 @@ public partial class CharacterTools
         "spawned unless preview is true: a PREVIEW is a runtime NPC for this session only, and a save made while one is in a loaded cell (even " +
         "after RemoveSpawnedNpc) can crash on load. Tell the player not to save until it's removed and they've left the area. Remove it with RemoveSpawnedNpc. " +
         "ASK THE PLAYER whether it should be a follower and (unless its family role rules marriage out) whether it can be married, " +
-        "then pass follower and marryable: left out, nothing is spawned and the questions come back. home: where it lives (asked too): 'here', " +
+        "then pass follower and marryable: left out, nothing is spawned and the questions come back (with options for a question card; a client with MCP forms asks the player directly). home: where it lives (asked too): 'here', " +
         "'family', one of the player's houses or a SkyLink home (SetHome lists them); a relative's first home becomes the family home. attraction: who the character is attracted " +
         "to (women, men, everyone, no one, or 'mods decide'), asked only when a mod that keeps it is installed (ORomance, OSL Aroused); the " +
         "questions say so. Same-sex marriage needs nothing: the game lets anyone marry anyone. dryRun (default true) says what would be spawned.")]
     public async Task<object> SpawnNpc(string name, string? race = null, bool? female = null, string? template = null,
-        string face = "template", bool essential = false, bool keepSchedule = false, string? voice = null, string? outfit = null, bool? marryable = null, string? family = null, double? resemblance = null, bool? follower = null, string? attraction = null, string? home = null, bool dryRun = true, bool preview = false, string? age = null)
+        string face = "template", bool essential = false, bool keepSchedule = false, string? voice = null, string? outfit = null, bool? marryable = null, string? family = null, double? resemblance = null, bool? follower = null, string? attraction = null, string? home = null, bool dryRun = true, bool preview = false, string? age = null,
+        McpServer? server = null, CancellationToken cancellationToken = default)
     {
         face = face.Trim().ToLowerInvariant();
         if (face is not ("template" or "player")) return new { error = "face must be 'template' or 'player'" };
@@ -179,7 +180,15 @@ public partial class CharacterTools
         var (homeChoices, homeCharacter, _) = await HomeChoices();
         if (CharacterChoices.Ask(name.Trim(), follower, marryable, roleMarryable ? null : familyRole, "Nothing was spawned. Ask the player, then call again with them set.",
             attractionMods: attractionMods, attraction: attraction, homeOptions: HomeOptionNames(homeChoices, homeCharacter), home: home,
-            firstFamilyHome: familyRole != null && FamilyHomeHere(homeChoices, homeCharacter) == null) is { } ask) return ask;
+            firstFamilyHome: familyRole != null && FamilyHomeHere(homeChoices, homeCharacter) == null) is { } ask)
+        {
+            // FEAT-312: the client's own form when it has one; the answers go back through the same checks (no second form).
+            var form = await PlayerQuestions.AskWithForm(server, ask.FormMessage, ask.Questions, cancellationToken);
+            if (form.Answers == null) return ask.ToReply(form.Note);
+            return await SpawnNpc(name, race, female, template, face, essential, keepSchedule, voice, outfit, form.Bool("marryable") ?? marryable,
+                family, resemblance, form.Bool("follower") ?? follower, form.Text("attraction") ?? attraction, form.Text("home") ?? home, dryRun, preview, age,
+                server: null, cancellationToken);
+        }
         if (home != null && !home.Trim().StartsWith("here", StringComparison.OrdinalIgnoreCase) && ResolveHome(home, homeChoices, homeCharacter) == null)
             return new { error = $"No home called {home}.", choices = HomeOptionNames(homeChoices, homeCharacter) };
 
@@ -655,7 +664,15 @@ public partial class CharacterTools
     {
         var mods = await AttractionModNames();
         if (string.IsNullOrWhiteSpace(refId) || string.IsNullOrWhiteSpace(attraction))
-            return new { mods, note = mods.Count == 0 ? "No installed mod keeps whom an NPC is attracted to, so there is nothing to set." : null };
+            return new
+            {
+                mods,
+                // FEAT-312: the choice as a question the client can put on a card.
+                question = mods.Count == 0 ? null : new Question("attraction", "Attraction", $"Who is the character attracted to? ({string.Join(" and ", mods)} use it.)",
+                    CharacterChoices.AttractionOptions).ToReply(),
+                howToAsk = mods.Count == 0 ? null : PlayerQuestions.HowToAsk,
+                note = mods.Count == 0 ? "No installed mod keeps whom an NPC is attracted to, so there is nothing to set." : null,
+            };
         if (CharacterChoices.Attraction(attraction) is { } bad) return new { error = bad };
         if (mods.Count == 0) return new { error = "No installed mod keeps whom an NPC is attracted to (ORomance, OSL Aroused), so there is nothing to set." };
         var reply = await SetAttractionIn(refId.Trim(), attraction);
