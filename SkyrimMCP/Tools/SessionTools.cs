@@ -40,10 +40,18 @@ public class SessionTools : ToolBase
             }
             catch (Exception) { }
         }
+        // Steam test 2026-11-28: the dry run didn't say that the save before quitting would be refused (save rules, FEAT-289).
+        string? saveRefused = null;
+        if (!confirm && running && saveFirst && !ignoreSaveRules)
+        {
+            try { if (await SaveRules.Check(_pipe, full: false) is { Blocked: true } rules) saveRefused = rules.Refusal; }
+            catch (Exception ex) when (ex is not OperationCanceledException) { }
+        }
         if (!confirm)
             return new
             {
                 dryRun = true,
+                saveWouldBeRefused = saveRefused,
                 gameRunning = running,
                 steps = new[] { saveFirst && running ? "save as SkyLink_restart_<time>" : null, running ? "quit to desktop" : null, launch.how, "then WaitForSkyrim and LoadSave" }.Where(s => s != null),
                 gameFolder = quitting ?? SkyLinkSettings.SkyrimPath().Path,

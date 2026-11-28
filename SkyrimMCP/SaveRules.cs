@@ -32,6 +32,18 @@ public static partial class SaveRules
         JsonNode? safety = null;
         try { safety = await pipe.SendRequestAsync("get_game_safety"); } catch (Exception ex) when (ex is not OperationCanceledException) { }
         var blocked = safety?["savingDisabledByScript"] is JsonValue b && b.TryGetValue<bool>(out var off) && off;
+        // Steam test 2026-11-28: Save Restrictions sets the switch again many times a second, and one reading said off moments
+        // before a save went through. Off counts only when it stays off for three readings 150 ms apart.
+        for (var look = 0; blocked && look < 2; look++)
+        {
+            await Task.Delay(150);
+            try
+            {
+                var again = await pipe.SendRequestAsync("get_game_safety");
+                if (again?["savingDisabledByScript"] is JsonValue b2 && b2.TryGetValue<bool>(out var off2) && !off2) { blocked = false; safety = again; }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException) { }
+        }
         bool? waiting = safety?["waitingDisabledByScript"] is JsonValue w && w.TryGetValue<bool>(out var noWait) ? noWait : null;
         var asked = safety?["savingDisabledByScript"] != null;
         if (!blocked && !full) return new Result(asked, false, null, [], [], [], waiting);

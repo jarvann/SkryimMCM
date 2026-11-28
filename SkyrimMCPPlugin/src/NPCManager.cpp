@@ -1738,6 +1738,9 @@ namespace SkyrimMCP::NPCManager {
 
         const auto name = params.value("name", std::string());
         if (!name.empty()) npc->SetFullName(name.c_str());
+        // Steam 2026-11-28: Copy(tmpl) also copied the template's short name, which subtitles and dialogue show ("Fianna" for Test
+        // Grandmother). Empty, the game uses the full name.
+        npc->shortName = "";
         // A copy of a unique NPC would share its "only one of me" rule. A slot has one character, so it is unique in its own right:
         // follower mods keep per-follower settings only for unique NPCs (Nether's Follower Framework asks IsUnique before it does).
         if (slotIndex >= 0) npc->actorData.actorBaseFlags.set(RE::ACTOR_BASE_DATA::Flag::kUnique);
