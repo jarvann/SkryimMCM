@@ -21,7 +21,8 @@ public static class RecordChecks
         Console.WriteLine($"{(ok ? "PASS" : "FAIL")} {what}");
     }
 
-    public static int Run(string dataFolder, string outFolder)
+    /// <summary>slotScriptJson: optional, the records build-slot-plugin.py sends (its behaviour part), checked against Behaviour's own.</summary>
+    public static int Run(string dataFolder, string outFolder, string? slotScriptJson = null)
     {
         Directory.CreateDirectory(outFolder);
         byte[]? Source(string reference) => GameRecords.Read(reference, dataFolder, "PACK");
@@ -162,6 +163,18 @@ public static class RecordChecks
         // Voice files: one per response, named after the written records.
         var paths = voice.Select(v => PluginWriter.VoicePath(spec.Name, "FemaleEvenToned", quest, v.TopicEditorId, Id(built, v.InfoKey), v.Response)).ToList();
         Check(paths.Distinct().Count() == paths.Count && paths.All(x => x.StartsWith(@"sound\voice\MiraTest.esp\FemaleEvenToned\MiraTestTa_")), $"{paths.Count} distinct voice file paths ({paths[0]})");
+        // The slot plugin script's records (as CreatePlugin parses them) must make the same bytes as Behaviour's definitions.
+        if (slotScriptJson != null)
+        {
+            try
+            {
+                var fromScript = PluginWriter.ParseRecords(JsonNode.Parse(File.ReadAllText(slotScriptJson)));
+                var a = PluginWriter.Build(new NewPlugin { Name = "A.esp", Masters = ["Skyrim.esm"], Records = fromScript }, null, Source);
+                var b = PluginWriter.Build(new NewPlugin { Name = "A.esp", Masters = ["Skyrim.esm"], Records = Behaviour.SlotPluginRecords() }, null, Source);
+                Check(a.Bytes.AsSpan().SequenceEqual(b.Bytes), $"build-slot-plugin.py's {fromScript.Count} behaviour records match Behaviour.cs byte for byte");
+            }
+            catch (Exception ex) when (ex is ArgumentException or IOException or JsonException) { Check(false, "slot script records: " + ex.Message); }
+        }
         Console.WriteLine(JsonSerializer.Serialize(new { passed = _passed, failed = _failed, wrote = outFolder, voiceExample = paths.Take(3) }));
         return _failed;
     }

@@ -38,11 +38,11 @@ class Program
             }
             return;
         }
-        // FEAT-294/295: `dotnet SkyrimMCP.dll --check-records <game Data folder> <output folder>` writes test plugins with dialogue and
+        // FEAT-294/295: `dotnet SkyrimMCP.dll --check-records <game Data folder> <output folder> [slot records .json]` writes test plugins with dialogue and
         // packages, reads them back and prints the checks (run from WSL; no game needed, only Skyrim.esm for the package copies).
         if (args.Length >= 3 && args[0] == "--check-records")
         {
-            Environment.ExitCode = Checks.RecordChecks.Run(args[1], args[2]);
+            Environment.ExitCode = Checks.RecordChecks.Run(args[1], args[2], args.Length > 3 ? args[3] : null);
             return;
         }
         if (args.Length >= 2 && args[0] == "--scan-save")
