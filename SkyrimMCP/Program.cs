@@ -38,6 +38,16 @@ class Program
             }
             return;
         }
+        // FEAT-293 / INFRA-026: `dotnet SkyrimMCP.dll --check-voice` checks the WAV conversion and the key page (no game, no key).
+        if (args.Length >= 1 && args[0] == "--check-voice")
+        {
+            var failures = Voice.WavPcm.SelfCheck().Select(f => "wav: " + f).ToList();
+            failures.AddRange(Voice.VoiceStoreCheck.Run().Select(f => "store: " + f));
+            failures.AddRange((await Secrets.KeyPageCheck.Run()).Select(f => "key page: " + f));
+            Console.WriteLine(failures.Count == 0 ? "voice checks: all passed" : "voice checks failed:\n  " + string.Join("\n  ", failures));
+            Environment.ExitCode = failures.Count == 0 ? 0 : 1;
+            return;
+        }
         if (args.Length >= 2 && args[0] == "--scan-save")
         {
             foreach (var path in args.Skip(1))
