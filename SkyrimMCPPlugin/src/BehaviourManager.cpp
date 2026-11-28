@@ -208,7 +208,13 @@ namespace SkyrimMCP::BehaviourManager {
         if (mode == "ref") {
             auto* form = FromHex(params.value("refId", std::string()));
             at = form ? form->As<RE::TESObjectREFR>() : nullptr;
-            if (!at || at->IsDeleted() || at->IsDisabled()) return {{"error", "Not a reference in the world: " + params.value("refId", std::string())}};
+            // Steam test 2026-11-28: Lakeview's grindstone and tanning rack (listed by GetNearbyObjects) were refused as "not a reference
+            // in the world": they are switched off until built. Say which.
+            const auto asked = params.value("refId", std::string());
+            if (!at || at->IsDeleted()) return {{"error", "Not a reference in the world: " + asked}};
+            if (at->IsDisabled())
+                return {{"error", "That object (" + asked + ") is switched off in the game: not built yet (Hearthfire and home mods keep unbuilt "
+                                  "crafting stations switched off) or removed by a script. Use one that is there, or 'here' where the player stands."}};
             if (at->Is(RE::FormType::ActorCharacter)) return {{"error", "A place can't be a character"}};
             if (Persistent(at)) {
                 auto where = Where(at);

@@ -119,7 +119,7 @@ public partial class CharacterTools
         {
             routine = Describe(name, behaviour),
             places = PlaceSummary(behaviour),
-            doingNow = applied?["current"],
+            doingNow = DoingNow(applied?["current"]),
             following = applied?["following"]?.GetValue<bool>() == true ? "Following the player now: the routine starts once dismissed." : null,
             notInThisSave = applied?["skipped"] is JsonArray { Count: > 0 } skipped ? skipped : null,
             note = "Kept with the character and put back after every load. ExportCharacter writes it into their own mod (places near lasting base game references).",
@@ -140,7 +140,12 @@ public partial class CharacterTools
         object? now = null;
         if (refId != null)
         {
-            try { now = DeserializeResponse(await _pipe.SendRequestAsync("behaviour_status", new JsonObject { ["refId"] = refId.Trim() })); }
+            try
+            {
+                var status = await _pipe.SendRequestAsync("behaviour_status", new JsonObject { ["refId"] = refId.Trim() }) as JsonObject;
+                if (status != null && status["current"] != null) status["current"] = DoingNow(status["current"]);
+                now = DeserializeResponse(status);
+            }
             catch (McpException ex) { now = new { error = ex.Message }; }
         }
         return new
@@ -164,7 +169,7 @@ public partial class CharacterTools
         var copy = entry.DeepClone().AsObject();
         copy.Remove("behaviour");
         SlotRegistry.Reserve(slot, copy);
-        return new { cleared = entry["name"]?.ToString(), markersRemoved = removed, doingNow = cleared?["current"], note = "They stay around where they are now." };
+        return new { cleared = entry["name"]?.ToString(), markersRemoved = removed, doingNow = DoingNow(cleared?["current"]), note = "They stay around where they are now." };
     }
 
     private static int HoursBetween(int from, int to) => Behaviour.HoursBetween(from, to);
@@ -211,5 +216,26 @@ public partial class CharacterTools
             });
         }
         return $"{name} {string.Join(", ", parts.Where(s => s.Length > 0))}.";
+    }
+
+    /// <summary>
+    /// The package a character is running, with the routine's activity in words when it is one of SkyLinkAI.esp's behaviour packages
+    /// (Steam test 2026-11-28: ListCharacterBehaviour gave only "SkyLinkAI.esp|000B13").
+    /// </summary>
+    private static JsonNode? DoingNow(JsonNode? current)
+    {
+        if (current is not JsonObject o) return current?.DeepClone();
+        var copy = o.DeepClone().AsObject();
+        var stable = o["stableId"]?.ToString() ?? "";
+        var bar = stable.IndexOf('|');
+        if (bar > 0 && stable[..bar].Equals("SkyLinkAI.esp", StringComparison.OrdinalIgnoreCase)
+            && uint.TryParse(stable[(bar + 1)..], System.Globalization.NumberStyles.HexNumber, null, out var local)
+            && local >= Behaviour.PackageBase && local < Behaviour.PackageBase + 16 * Behaviour.Stride)
+        {
+            var index = (int)((local - Behaviour.PackageBase) % Behaviour.Stride);
+            if (index < Behaviour.Activities.Length) copy["activity"] = Behaviour.Activities[index].Name;
+        }
+        else copy["activity"] = "not part of the routine (a follower, quest or scene package, or the game's own)";
+        return copy;
     }
 }
