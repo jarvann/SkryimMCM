@@ -171,10 +171,26 @@ public partial class CharacterTools
         var made = madeEntries.Select(e => $"{e["name"]} ({e["family"]})").ToList();
         // BUG-125: the living list as told still named relatives already made. Those parts of it are left out here.
         var madeNames = madeEntries.Select(e => e["name"]?.ToString()).OfType<string>().ToList();
-        var stillToMake = System.Text.RegularExpressions.Regex.Split(story["living"]?.ToString() ?? "", @"[;,\n]|\band\b")
+        // Steam test 2026-11-28: "father, son, sister, brother, cousin" were listed as still to make though all five were made: a
+        // part naming the family role of a character already made counts as made too (one per made character of that role).
+        var madeRoles = madeEntries.Select(e => e["family"]?.ToString()?.Trim().ToLowerInvariant()).OfType<string>()
+            .GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
+        bool NamesMadeRole(string part)
+        {
+            foreach (var (role, count) in madeRoles)
+            {
+                if (count <= 0 || !System.Text.RegularExpressions.Regex.IsMatch(part, $@"\b{System.Text.RegularExpressions.Regex.Escape(role)}s?\b",
+                        System.Text.RegularExpressions.RegexOptions.IgnoreCase)) continue;
+                madeRoles[role] = count - 1;
+                return true;
+            }
+            return false;
+        }
+        var stillToMake = System.Text.RegularExpressions.Regex.Split(story["living"]?.ToString() ?? "", @"[;,\n()\[\]]|\band\b")
             .Select(part => part.Trim()).Where(part => part.Length > 0 && !part.Equals("none", StringComparison.OrdinalIgnoreCase))
             .Where(part => !madeNames.Any(n => part.Contains(n, StringComparison.OrdinalIgnoreCase) ||
                                                part.Contains(n.Split(' ')[0], StringComparison.OrdinalIgnoreCase)))
+            .Where(part => !NamesMadeRole(part))
             .ToList();
         return new
         {
