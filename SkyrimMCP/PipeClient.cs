@@ -37,18 +37,70 @@ public class PipeClient : IPipeClient
             _reader = new StreamReader(_pipe);
             _writer = new StreamWriter(_pipe) { AutoFlush = true };
 
+            _refusedAt = null;
             return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // BUG-150: the pipe exists but Windows refused this process. A game started as administrator (or by a mod manager
+            // running as administrator) makes a pipe a normal process can't open: not the plugin failing to answer.
+            Disconnect();
+            _refusedAt = DateTime.UtcNow;
+            Console.Error.WriteLine("[SkyLink] Connection to the game's pipe refused (access denied): elevation mismatch.");
+            return false;
         }
         catch (TimeoutException)
         {
             Disconnect();
+            _refusedAt = null;
             return false;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             Disconnect();
+            _refusedAt = null;
+            Console.Error.WriteLine($"[SkyLink] Connecting to the game's pipe failed: {ex.GetType().Name}: {ex.Message}");
             return false;
         }
+    }
+
+    // BUG-150: when Windows last refused the connection (access denied); cleared by any other outcome.
+    private static DateTime? _refusedAt;
+
+    /// <summary>True when the last connection attempt, within the last minute, was refused by Windows (access denied).</summary>
+    internal static bool AccessRefused => _refusedAt is DateTime at && DateTime.UtcNow - at < TimeSpan.FromMinutes(1);
+
+    /// <summary>Whether this process runs elevated (as administrator). Null when it can't be told (not Windows).</summary>
+    internal static bool? ClientElevated()
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        try
+        {
+            using var me = System.Security.Principal.WindowsIdentity.GetCurrent();
+            return new System.Security.Principal.WindowsPrincipal(me).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>
+    /// BUG-150: the message for a refused connection. A pipe made by an elevated game carries a high-integrity label and gives write
+    /// access only to administrators, so a normal client can't open it; an elevated client reaching a normal game works, so a refusal
+    /// while elevated means the game runs under another account. SkyLink doesn't lower the pipe's security: that would let any
+    /// program drive an elevated game.
+    /// </summary>
+    internal static string ElevationMismatchNote()
+    {
+        const string fix = "Run both normally (recommended), or both as administrator, then try again. Look for 'Run this program as an " +
+            "administrator' (Properties > Compatibility) on the AI client, the mod manager (Vortex, MO2), SkyrimSE.exe and skse64_loader.exe.";
+        return ClientElevated() switch
+        {
+            true => "Windows refused SkyLink's connection to Skyrim: this AI client runs as administrator and Skyrim doesn't, or Skyrim " +
+                    "runs under another Windows account. " + fix,
+            false => "Windows refused SkyLink's connection to Skyrim: Skyrim (or the mod manager or launcher that started it) runs as " +
+                     "administrator, and this AI client doesn't. " + fix,
+            null => "Windows refused SkyLink's connection to Skyrim: the game and this AI client run with different rights (one as " +
+                    "administrator, the other not). " + fix,
+        };
     }
 
     // BUG-088: ask the newly connected game which documents folder it uses (Steam and GOG differ). Runs inside the send lock,
@@ -315,6 +367,9 @@ public class PipeClient : IPipeClient
 
     internal static string DescribeConnectFailure()
     {
+        // BUG-150: refused, not unanswered (checked first: the refusal is certain, the rest is a guess).
+        if (AccessRefused) return ElevationMismatchNote();
+
         bool running;
         try
         {
