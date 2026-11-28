@@ -65,6 +65,7 @@ set(LOGIC_SOURCES
     src/TaskQueue.cpp
     src/UIManager.cpp
     src/UtilityManager.cpp
+    src/VoicePlayback.cpp
     src/WorldManager.cpp
 )
 

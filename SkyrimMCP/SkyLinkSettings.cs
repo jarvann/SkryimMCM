@@ -70,6 +70,8 @@ public static class SkyLinkSettings
         ["dismissMessageBoxes"] = "Message boxes to close by themselves when they get in the way, as a list of pieces of their text. Only boxes with a single button, and " +
             "only ones the player has agreed to (AnswerMessageBox always: true adds the one on screen).",
         ["creationKitPath"] = "Folder of the Creation Kit (the one with 'Papyrus Compiler'), when GetCreationKit doesn't find it.",
+        ["faceFxWrapperPath"] = "Folder of FaceFXWrapper.exe (github.com/Nukem9/FaceFXWrapper), which makes .lip files for approved voice lines (FEAT-293). " +
+            "Also needs FonixData.cdf, from the Creation Kit (Data\\Sound\\Voice\\Processing) or beside FaceFXWrapper.exe.",
     };
 
     public static JsonObject Load()

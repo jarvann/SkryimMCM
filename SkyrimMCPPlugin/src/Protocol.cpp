@@ -11,6 +11,7 @@
 #include "ScriptStats.h"
 #include "BlueprintManager.h"
 #include "UtilityManager.h"
+#include "VoicePlayback.h"
 
 #include <SKSE/SKSE.h>
 
@@ -449,6 +450,17 @@ namespace SkyrimMCP::Protocol {
             std::string category = params.value("category", "master");
             float volume = params.value("volume", 1.0f);
             return GameThread(id, [=]() { return UtilityManager::SetVolume(category, volume); });
+        };
+        // FEAT-293: a voice line auditioned through the game's sound system, at the speaker.
+        registry["play_voice_file"] = [](const std::string& id, const json& params) {
+            std::string path = params.value("path", "");
+            std::string refId = params.value("refId", "");
+            float volume = params.value("volume", 1.0f);
+            if (path.empty()) return MakeResponse(id, false, {}, "Missing 'path' parameter").dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) + "\n";
+            return GameThread(id, [=]() { return VoicePlayback::PlayFile(path, refId, volume); });
+        };
+        registry["stop_voice_file"] = [](const std::string& id, const json&) {
+            return GameThread(id, []() { return VoicePlayback::Stop(); });
         };
         registry["take_screenshot"] = [](const std::string& id, const json&) {
             return GameThread(id, []() { return UtilityManager::TakeScreenshot(); });
