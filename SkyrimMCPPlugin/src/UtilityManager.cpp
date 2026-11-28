@@ -705,6 +705,29 @@ namespace SkyrimMCP::UtilityManager {
                 result["baseName"] = (text && text[0]) ? text : "ScreenShot";
             }
         }
+        // Steam 2026-11-28: the game numbers screenshots from iScreenShotIndex (SkyrimPrefs.ini) and writes over a file that
+        // already has that number (ScreenShot314.png from four days earlier was lost). Move the index past any existing file
+        // first; the game saves the index back to SkyrimPrefs.ini itself.
+        if (auto* prefs = RE::INIPrefSettingCollection::GetSingleton()) {
+            if (auto* index = prefs->GetSetting("iScreenShotIndex:Display")) {
+                std::string base = result.contains("baseName") ? result["baseName"].get<std::string>() : "ScreenShot";
+                const auto start = index->data.i;
+                auto next = start;
+                auto taken = [&](std::int32_t n) {
+                    for (const char* ext : { ".png", ".bmp", ".jpg", ".dds", ".tga" }) {
+                        std::error_code ec;
+                        if (std::filesystem::exists(std::filesystem::path(base + std::to_string(n) + ext), ec)) return true;
+                    }
+                    return false;
+                };
+                for (int guard = 0; guard < 100000 && taken(next); ++guard) ++next;
+                if (next != start) {
+                    index->data.i = next;
+                    result["screenshotIndexMoved"] = std::format("{} -> {} (files with the lower numbers already exist)", start, next);
+                }
+                result["screenshotIndex"] = next;
+            }
+        }
         handler->screenshotQueued = true;
         result["queued"] = true;
         return result;

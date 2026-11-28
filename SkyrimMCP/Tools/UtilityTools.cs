@@ -525,17 +525,29 @@ public class UtilityTools : ToolBase
         return DeserializeResponse(data);
     }
 
-    // Waits until the file stops growing, then renames ScreenShotN.png to ScreenShot_yyyy-MM-dd_HH-mm-ss.png.
-    // Leaves it where it is if it can't be renamed.
+    // Waits until the game has finished writing the file, then renames ScreenShotN.png to ScreenShot_yyyy-MM-dd_HH-mm-ss.png.
+    // Leaves it where it is if it can't be renamed. Steam 2026-11-28: at 7680x2160 the game writes for several seconds and the
+    // size can hold still between writes (one reading said 63 MB for a 13-21 MB PNG), so a quarter second without growth wasn't
+    // enough: the rename failed and the preview read a half-written file. Now: the same size for 1.5 seconds and the file
+    // can be opened with nobody else writing it, up to 30 seconds.
     private static async Task<FileInfo> KeepScreenshot(FileInfo file)
     {
         long last = -1;
-        for (var i = 0; i < 40; i++)
+        var steadySince = DateTime.UtcNow;
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (DateTime.UtcNow < deadline)
         {
-            file.Refresh();
-            if (file.Length > 0 && file.Length == last) break;
-            last = file.Length;
             await Task.Delay(250);
+            file.Refresh();
+            if (!file.Exists) break;
+            if (file.Length != last || file.Length == 0) { last = file.Length; steadySince = DateTime.UtcNow; continue; }
+            if (DateTime.UtcNow - steadySince < TimeSpan.FromSeconds(1.5)) continue;
+            try
+            {
+                using (new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.Read)) { }
+                break;   // nobody has it open for writing
+            }
+            catch (IOException) { steadySince = DateTime.UtcNow; }
         }
         var stem = Path.GetFileNameWithoutExtension(file.Name);
         var digits = stem.Length - stem.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9').Length;
@@ -600,8 +612,16 @@ public class UtilityTools : ToolBase
                 string? previewError = null;
                 if (previewWidth > 0 && OperatingSystem.IsWindows())
                 {
-                    try { preview = ScreenshotPreview.Make(saved.FullName, Math.Clamp(previewWidth, 64, 4096), cropFraction); }
-                    catch (Exception ex) { previewError = $"No preview: {ex.Message}"; }
+                    // A preview read too early fails ("invalid input"): try a few times, a second apart.
+                    for (var attempt = 1; attempt <= 4 && preview == null; attempt++)
+                    {
+                        try { preview = ScreenshotPreview.Make(saved.FullName, Math.Clamp(previewWidth, 64, 4096), cropFraction); previewError = null; }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            previewError = $"No preview: {ex.Message}";
+                            if (attempt < 4) await Task.Delay(1000);
+                        }
+                    }
                 }
 
                 var result = ToolJson(new
@@ -609,8 +629,9 @@ public class UtilityTools : ToolBase
                     success = true,
                     file = saved.FullName,
                     written = saved.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss"),
-                    bytes = saved.Length,
+                    bytes = new FileInfo(saved.FullName).Length,
                     renamedFrom = saved.FullName == file.FullName ? null : file.Name,
+                    screenshotIndexMoved = data?["screenshotIndexMoved"]?.ToString(),
                     preview = preview == null ? null : new
                     {
                         file = preview.Path,
