@@ -61,6 +61,11 @@ public sealed class NewInfo : NewRecord
     /// <summary>ENAM flags: 0x0002 random (greetings and idles pick one at random), 0x0008 say once.</summary>
     public ushort Flags { get; init; }
     public ushort ResetHours { get; init; }
+    /// <summary>
+    /// FEAT-316: each response's text field padded with zeros to this many bytes, so SkyLink can write other words over it in place
+    /// (the game reads a response's text from the plugin file each time it is said). Null: just the text.
+    /// </summary>
+    public int? Capacity { get; init; }
 }
 
 /// <summary>A dialogue branch (DLBR): a player topic shown at the top of the conversation (flags 1, top level).</summary>
@@ -155,7 +160,15 @@ public static partial class PluginWriter
             trdt[12] = (byte)(i + 1);                                        // response number: the voice file's last part
             trdt[20] = 1;                                                    // use emotion animation
             Field(f, "TRDT", trdt);
-            Field(f, "NAM1", ZString(Limit(info.Responses[i], 400, "response")));
+            if (info.Capacity is int capacity)
+            {
+                var text = Text.GetBytes(info.Responses[i]);
+                if (text.Length + 1 > capacity) throw new ArgumentException($"A response is longer than its {capacity - 1}-byte field.");
+                var padded = new byte[capacity];
+                text.CopyTo(padded, 0);
+                Field(f, "NAM1", padded);
+            }
+            else Field(f, "NAM1", ZString(Limit(info.Responses[i], 400, "response")));
             Field(f, "NAM2", [0]);
             Field(f, "NAM3", [0]);
         }
@@ -254,4 +267,43 @@ public static partial class PluginWriter
         $@"sound\voice\{plugin}\{voiceType}\{Cut(questEditorId, 10)}_{Cut(topicEditorId, 15)}_{infoFormId & 0x00FFFFFF:X8}_{response}";
 
     static string Cut(string s, int n) => s.Length <= n ? s : s[..n];
+
+    /// <summary>FEAT-316: a DIAL (with its "infos") or DLBR record from CreatePlugin's JSON.</summary>
+    static NewRecord ParseDialogue(string kind, System.Text.Json.Nodes.JsonObject o, string edid, uint? objectId, string where)
+    {
+        string? S(System.Text.Json.Nodes.JsonObject x, string k) => x[k]?.ToString();
+        uint? Hex(string? h) => h == null ? null : Convert.ToUInt32(h.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? h[2..] : h, 16);
+        if (kind == "DLBR")
+            return new NewBranch
+            {
+                EditorId = edid, ObjectId = objectId, Quest = S(o, "quest") ?? throw new ArgumentException($"{where}: a branch needs its quest."),
+                StartTopic = S(o, "startTopic") ?? throw new ArgumentException($"{where}: a branch needs its start topic."),
+                Flags = (uint)(o["flags"] == null ? 1 : Number(o["flags"], where)),
+            };
+        var topic = new NewTopic
+        {
+            EditorId = edid, ObjectId = objectId, Quest = S(o, "quest") ?? throw new ArgumentException($"{where}: a topic needs its quest."),
+            Branch = S(o, "branch"), Prompt = S(o, "prompt"), Priority = (float)(o["priority"] == null ? 50 : Number(o["priority"], where)),
+            Category = (byte)Number(o["category"], where), Subtype = (ushort)Number(o["subtype"], where),
+            SubtypeName = S(o, "subtypeName") ?? throw new ArgumentException($"{where}: a topic needs its subtype name (CUST, HELO, IDLE...)."),
+            Flags = (byte)(o["flags"] == null ? 0 : Number(o["flags"], where)),
+        };
+        var i = 0;
+        foreach (var node in o["infos"] as System.Text.Json.Nodes.JsonArray ?? [])
+        {
+            i++;
+            if (node is not System.Text.Json.Nodes.JsonObject io) throw new ArgumentException($"{where}: response {i} isn't an object.");
+            topic.Infos.Add(new NewInfo
+            {
+                EditorId = S(io, "key") ?? throw new ArgumentException($"{where}: response {i} needs a key."), ObjectId = Hex(S(io, "objectId")),
+                Responses = (io["responses"] as System.Text.Json.Nodes.JsonArray ?? []).Select(r => r?.ToString() ?? "").ToList(),
+                Flags = (ushort)(io["flags"] == null ? 0 : Number(io["flags"], where)),
+                Capacity = io["capacity"] == null ? null : (int)Number(io["capacity"], where),
+                Conditions = (io["conditions"] as System.Text.Json.Nodes.JsonArray ?? []).OfType<System.Text.Json.Nodes.JsonObject>().Select(c => new NewCondition(
+                    (ushort)Number(c["function"], where), (float)Number(c["value"], where), S(c, "param"),
+                    (byte)(c["operator"] == null ? 0 : Number(c["operator"], where)))).ToList(),
+            });
+        }
+        return topic;
+    }
 }

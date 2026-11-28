@@ -4,11 +4,13 @@ normally, and the Player Family faction (FEAT-304, plugin/family-ranks.json).
 
 Runs SkyLink's own CreatePlugin through the deployed server (scripts/mcp-call.py), then copies the result to plugin/SkyLinkAI.esp,
 which the release ships as an optional FOMOD file. Object IDs are fixed (slots from 0x800, the faction
-0xA00, dialogue later from 0xA10, FEAT-295's behaviour keywords and packages from 0xB00) and must never change once released: saves
-refer to them. The packages are copies of the game's own, read from Skyrim.esm by the server.
+0xA00, FEAT-295's behaviour keywords and packages from 0xB00, FEAT-316's live dialogue pool from 0xB90) and must never change once
+released: saves refer to them. Records are only ever added. The packages are copies of the game's own, read from Skyrim.esm by the
+server. The plugin has a start-game-enabled dialogue quest, so it ships with plugin/SkyLinkAI.seq.
 
-    scripts/build-slot-plugin.py            # dry run: what would be written, and the round-trip check
-    scripts/build-slot-plugin.py --write    # write plugin/SkyLinkAI.esp
+    scripts/build-slot-plugin.py                  # dry run: what would be written, and the round-trip check
+    scripts/build-slot-plugin.py --write          # write plugin/SkyLinkAI.esp
+    scripts/build-slot-plugin.py --dump-args F    # only write CreatePlugin's arguments to F (for SkyrimMCP.dll --check-records)
 """
 import json
 import pathlib
@@ -54,6 +56,44 @@ def behaviour_records():
     return out
 
 
+# FEAT-316: a made character's approved lines as dialogue in the running game. Kept in step with SkyrimMCP/Dialogue/LiveDialogue.cs and
+# LiveDialogueManager.cpp. 16 dialogue slots: two greetings, four player topics, two idle lines and an audition line each. A response
+# only plays for a character in its slot's factions (rank = how many lines of that kind are live); its words are a 512-byte field the
+# server writes over in the installed plugin, and a topic's player line is set in memory by the plugin.
+TALK_SLOTS, GREETINGS, TOPICS, IDLES, CAPACITY = 16, 2, 4, 2, 512
+KINDS = ["Greet", "Topics", "Idle"]
+
+
+def talk_records():
+    tag = lambda k: f"SkyLinkK{k:02d}"
+    faction = lambda k, kind: f"SkyLinkTalk{k:02d}{KINDS[kind]}"
+    base = lambda k: 0xBD0 + 20 * k
+
+    def info(k, key, oid, kind, need, flags):
+        cond = ({"function": 73, "value": need, "param": faction(k, kind), "operator": 3} if need > 0
+                else {"function": 71, "value": 1, "param": faction(k, kind)})
+        return {"key": key, "objectId": f"{oid:X}", "responses": ["..."], "capacity": CAPACITY, "flags": flags, "conditions": [cond]}
+
+    out = [{"type": "QUST", "objectId": "B90", "editorId": "SkyLinkTalk", "startGameEnabled": True, "extraFlags": 0x10, "priority": 60}]
+    out += [{"type": "FACT", "objectId": f"{0xBA0 + 3 * k + kind:X}", "editorId": faction(k, kind)} for k in range(TALK_SLOTS) for kind in range(3)]
+    hello = {"type": "DIAL", "objectId": "B91", "editorId": "SkyLinkHello", "quest": "SkyLinkTalk", "category": 7, "subtype": 79, "subtypeName": "HELO",
+             "infos": [info(k, f"{tag(k)}Greet{n + 1}", base(k) + n, 0, n + 1, 2) for k in range(TALK_SLOTS) for n in range(GREETINGS)]}
+    idle = {"type": "DIAL", "objectId": "B92", "editorId": "SkyLinkIdle", "quest": "SkyLinkTalk", "category": 7, "subtype": 94, "subtypeName": "IDLE",
+            "infos": [info(k, f"{tag(k)}Idle{n + 1}", base(k) + 2 + n, 2, n + 1, 2) for k in range(TALK_SLOTS) for n in range(IDLES)]}
+    out += [hello, idle]
+    for k in range(TALK_SLOTS):
+        for j in range(TOPICS):
+            out.append({"type": "DLBR", "objectId": f"{base(k) + 4 + 3 * j:X}", "editorId": f"{tag(k)}Branch{j + 1}", "quest": "SkyLinkTalk",
+                        "startTopic": f"{tag(k)}Topic{j + 1}"})
+            out.append({"type": "DIAL", "objectId": f"{base(k) + 5 + 3 * j:X}", "editorId": f"{tag(k)}Topic{j + 1}", "quest": "SkyLinkTalk",
+                        "branch": f"{tag(k)}Branch{j + 1}", "prompt": "...", "priority": 50, "category": 0, "subtype": 0, "subtypeName": "CUST",
+                        "infos": [info(k, f"{tag(k)}Reply{j + 1}", base(k) + 6 + 3 * j, 1, j + 1, 0)]})
+        # The audition line: said at once with Say, in no branch.
+        out.append({"type": "DIAL", "objectId": f"{base(k) + 16:X}", "editorId": f"{tag(k)}Audition", "quest": "SkyLinkTalk",
+                    "category": 0, "subtype": 0, "subtypeName": "CUST", "infos": [info(k, f"{tag(k)}Heard", base(k) + 17, 0, 0, 0)]})
+    return out
+
+
 def records():
     out = []
     for race, race_id in RACES:
@@ -68,12 +108,16 @@ def records():
                            **({"female": r["role"]} if r.get("sex") != "male" else {})} for r in ranks],
                 "relations": [{"faction": "this", "reaction": 2}, {"faction": "Skyrim.esm|0x00000DB1", "reaction": 2}]})  # allies of each other and the player
     out += behaviour_records()
+    out += talk_records()
     return out
 
 
 def main(write):
     args = {"name": "SkyLinkAI.esp", "records": records(), "masters": ["Skyrim.esm"], "author": "SkyLink AI",
             "description": "Blank NPC slots SkyLink AI fills from a blueprint (optional).", "light": True, "dryRun": not write}
+    if "--dump-args" in sys.argv:
+        pathlib.Path(sys.argv[sys.argv.index("--dump-args") + 1]).write_text(json.dumps(args), encoding="utf-8")
+        return
     with tempfile.NamedTemporaryFile("w", suffix=".json", encoding="utf-8") as f:
         json.dump(args, f)
         f.flush()
@@ -90,6 +134,13 @@ def main(write):
         target.parent.mkdir(exist_ok=True)
         shutil.copyfile(built, target)
         print(f"copied to {target} ({target.stat().st_size} bytes)")
+        # The SEQ file: the plugin's start-game-enabled quests (FEAT-316's dialogue quest), as the game's mods ship it.
+        seq = built.with_suffix(".seq")
+        if seq.exists():
+            shutil.copyfile(seq, target.with_suffix(".seq"))
+            print(f"copied {seq.name}")
+        else:
+            print("NOTE: no SkyLinkAI.seq next to the built plugin; run SkyrimMCP.dll --check-records to make plugin/SkyLinkAI.seq")
 
 
 if __name__ == "__main__":
