@@ -80,7 +80,8 @@ def main(write):
         run = subprocess.run([sys.executable, str(REPO / "scripts" / "mcp-call.py"), "create_plugin", "@" + f.name],
                              capture_output=True, text=True, timeout=180, stdin=subprocess.DEVNULL)
     start = run.stdout.find("\n{")
-    reply = json.loads(run.stdout[start:]) if start >= 0 else {"error": run.stdout[-500:] + run.stderr[-500:]}
+    # raw_decode: the reply can be followed by a second block (FEAT-298's tokenCare note on a large reply).
+    reply = json.JSONDecoder().raw_decode(run.stdout[start:].lstrip())[0] if start >= 0 else {"error": run.stdout[-500:] + run.stderr[-500:]}
     reply.pop("records", None)
     print(json.dumps(reply, indent=1)[:4000])
     if write:

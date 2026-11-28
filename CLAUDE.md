@@ -65,7 +65,17 @@ Uses CommonLibSSE-NG (alandtse fork `alandtse/CommonLibVR`, branch `ng`, tag v16
   home layouts (survey, clear land, build, remove), spouse home; `.Family` family story; `.Export` standalone mod; base file:
   requirements. Uses RaceMenu only through a `RaceMenuTools` instance, for faces made with it
 - **Characters/** (`SkyrimMCP.Characters`) — the registries behind them: SlotRegistry (slots.json), HomeRegistry (homes.json),
-  FamilyHomes (family homes per player character)
+  FamilyHomes (family homes per player character); Behaviour (1.7 routines: packages in SkyLinkAI.esp, places as linked refs)
+- **Voice/**, **Secrets/**, **Dialogue/** (1.7) — ElevenLabs text to speech and per-character voice lines (IVoiceSynth,
+  CharacterVoices), the local API-key page and Windows Credential Manager store, a made character's own dialogue lines
+  (exported as a dialogue quest by ExportCharacter)
+- **TokenCare.cs / ToolProfiles.cs** (1.7) — reply-size notes, held replies, tool sets (`toolSet`: full, core, groups)
+- **SaveRules.cs, JournalMods.cs, Notifications.cs, Saves/ResaverPlusPlus.cs** (1.7) — save-limiting mods, journal mods that
+  take notes, the notifications setting, ReSaver++'s command line
+- Self-checks run from WSL without the game: `dotnet SkyrimMCP.dll --self-check | --check-voice | --check-records <Data> <out>
+  | --face-check <face.nif>` (build in a separate worktree, never in the main checkout); `scripts/face-file-check.sh`;
+  `scripts/model-bench/` (multi-model tests, see its README)
+- **SkyLinkLauncher `--setup` / `--check` / `--remove`** (1.7) — connects AI clients to SkyLink (SkyLinkLauncher/Setup.cs)
 
 ## Build Commands
 
