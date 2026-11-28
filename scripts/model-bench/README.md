@@ -46,7 +46,7 @@ and in live mode the bench calls the server's tools itself through `mcp_stdio.py
    `mistral-nemo`, `qwen2.5:14b`).
 2. `python3 bench.py run --client ollama --model qwen3:8b --snapshot snapshots/core.json`
 
-- The full tool list is about 41,000 tokens: use `snapshots/core.json` (about 9,000) for models with small contexts, and
+- The full tool list is about 45,000 tokens (222 tools in 1.7): use `snapshots/core.json` (about 9,000) for models with small contexts, and
   `--num-ctx` (default 32768) to give Ollama room. A model whose context is too small silently loses the start of the list.
 - `--ollama-cpu` keeps the model on the CPU (Ollama's `num_gpu` 0), so a live test leaves the GPU to Skyrim. Tool-choice tests
   run with the game closed and can use the GPU.

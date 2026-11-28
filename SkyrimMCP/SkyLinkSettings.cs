@@ -77,7 +77,7 @@ public static class SkyLinkSettings
             "Also needs FonixData.cdf, from the Creation Kit (Data\\Sound\\Voice\\Processing) or beside FaceFXWrapper.exe.",
         // FEAT-298
         ["toolSet"] = "Which tools the AI client sees, read when the server starts (restart the AI client after changing it): 'full' (default), 'core' " +
-            "(about 50 everyday tools, a quarter of the schema tokens), and groups or tool names to add ('core,character'), '-name' to leave one out. " +
+            "(about 50 everyday tools, a fifth of the schema tokens), and groups or tool names to add ('core,character'), '-name' to leave one out. " +
             "The SKYLINK_TOOLS variable or the launcher's --tools wins over this.",
         ["replyTokenLimit"] = "Replies larger than this many tokens (about) are held back and GetHeldReply hands them over; default 20000, 0 = never hold.",
         // FEAT-312

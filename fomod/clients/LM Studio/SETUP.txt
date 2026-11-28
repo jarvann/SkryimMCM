@@ -12,7 +12,7 @@ SkyLink AI with LM Studio
 5. Start Skyrim through SKSE (or your mod manager), then ask the AI:
      "Check the connection to Skyrim."
 
-   Local models: SkyLink's full tool list is about 40,000 tokens. The example uses
+   Local models: SkyLink's full tool list is about 45,000 tokens. The example uses
    --tools core (about 9,000); run the setup with  --tools core  too, and give the model
    a context of 32k tokens or more. Skyrim needs the GPU: a local model on the CPU, or
    a second GPU, leaves the game its frame rate.
