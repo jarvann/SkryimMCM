@@ -5,6 +5,7 @@
 #include <SKSE/SKSE.h>
 
 #include <algorithm>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -200,63 +201,148 @@ namespace SkyrimMCP::NPCManager {
         }
     }
 
-    json GetFollowers() {
+    namespace {
+        // Untracked bug B: GetFollowers listed only followers in the loaded area (the high process list). Followers are found
+        // here by what makes them followers, wherever they are: the teammate flag (SetPlayerTeammate), CurrentFollowerFaction
+        // at rank 0 or more (vanilla and most follower frameworks; a dismissed follower drops to -1), and the vanilla follower
+        // quest's Follower and Animal aliases. Form IDs read from Skyrim.esm (2026-11-28).
+        constexpr RE::FormID kCurrentFollowerFaction = 0x0005C84E;
+        constexpr RE::FormID kDialogueFollower = 0x000750BA;   // quest; aliases "Follower" and "Animal"
+
+        std::string CellLabel(RE::TESObjectCELL* cell) {
+            if (!cell) return "";
+            if (const char* name = cell->GetName(); name && name[0]) return name;
+            if (const char* ed = cell->GetFormEditorID(); ed && ed[0]) return ed;
+            if (!cell->IsInteriorCell()) {
+                if (auto* coords = cell->GetCoordinates())
+                    return std::format("exterior cell {},{}", coords->cellX, coords->cellY);
+            }
+            return std::format("cell {:08X}", cell->GetFormID());
+        }
+    }
+
+    json GetFollowers(bool includeUnloaded) {
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player) return {{"error", "Player not available"}};
 
         auto* processLists = RE::ProcessLists::GetSingleton();
         if (!processLists) return {{"error", "Process lists not available"}};
 
+        auto* followerFaction = RE::TESForm::LookupByID<RE::TESFaction>(kCurrentFollowerFaction);
+        std::vector<RE::Actor*> order;
+        std::unordered_map<RE::FormID, std::vector<std::string>> why;
+        auto add = [&](RE::Actor* actor, const std::string& reason) {
+            if (!actor || actor == player) return;
+            auto& reasons = why[actor->GetFormID()];
+            if (reasons.empty()) order.push_back(actor);
+            if (std::find(reasons.begin(), reasons.end(), reason) == reasons.end()) reasons.push_back(reason);
+        };
+        auto check = [&](RE::Actor* actor) {
+            if (!actor || actor == player) return;
+            if (actor->IsPlayerTeammate()) add(actor, "teammate");
+            if (followerFaction && actor->IsInFaction(followerFaction) && actor->GetFactionRank(followerFaction, false) >= 0)
+                add(actor, "CurrentFollowerFaction");
+        };
+
+        // Loaded actors, high to low process: the area around the player.
+        for (auto* list : { &processLists->highActorHandles, &processLists->middleHighActorHandles,
+                            &processLists->middleLowActorHandles, &processLists->lowActorHandles }) {
+            for (auto& handle : *list) {
+                auto ptr = handle.get();
+                check(ptr.get());
+            }
+        }
+        // The vanilla follower quest's slots, filled wherever the follower is.
+        if (auto* quest = RE::TESForm::LookupByID<RE::TESQuest>(kDialogueFollower)) {
+            for (auto* alias : quest->aliases) {
+                if (!alias || alias->GetVMTypeID() != RE::BGSRefAlias::VMTYPEID) continue;
+                const std::string name = alias->aliasName.c_str() ? alias->aliasName.c_str() : "";
+                if (name != "Follower" && name != "Animal") continue;
+                auto* ref = static_cast<RE::BGSRefAlias*>(alias)->GetReference();
+                if (auto* actor = ref ? ref->As<RE::Actor>() : nullptr) add(actor, "follower quest (" + name + ")");
+            }
+        }
+        // Everyone else in memory: followers left in a cell that isn't loaded are kept (unique NPCs are persistent references).
+        // Pointers are gathered under the form map's lock and checked after it.
+        if (includeUnloaded) {
+            std::vector<RE::Actor*> all;
+            {
+                const auto& [allForms, lock] = RE::TESForm::GetAllForms();
+                RE::BSReadLockGuard readLock(lock);
+                if (allForms) {
+                    for (auto& [id, form] : *allForms) {
+                        if (form && form->GetFormType() == RE::FormType::ActorCharacter) {
+                            if (auto* actor = form->As<RE::Actor>()) all.push_back(actor);
+                        }
+                    }
+                }
+            }
+            for (auto* actor : all) {
+                if (actor->IsDeleted()) continue;
+                check(actor);
+            }
+        }
+
+        auto* playerCell = player->GetParentCell();
+        auto* playerWorld = player->GetWorldspace();
+        const auto playerPos = player->GetPosition();
         json followers = json::array();
-
-        for (auto& actorHandle : processLists->highActorHandles) {
-            auto actorPtr = actorHandle.get();
-            if (!actorPtr) continue;
-
-            auto* actor = actorPtr.get();
-            if (!actor || actor == player) continue;
-
-            if (!actor->IsPlayerTeammate()) continue;
-
+        int notLoaded = 0;
+        for (auto* actor : order) {
             try {
                 auto* base = actor->GetActorBase();
                 auto* avo = actor->AsActorValueOwner();
-                auto actorPos = actor->GetPosition();
-                auto playerPos = player->GetPosition();
-
-                float dx = actorPos.x - playerPos.x;
-                float dy = actorPos.y - playerPos.y;
-                float dz = actorPos.z - playerPos.z;
-                float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
-
                 json f;
                 f["refId"] = std::format("{:08X}", actor->GetFormID());
                 f["baseId"] = base ? std::format("{:08X}", base->GetFormID()) : "";
                 f["name"] = actor->GetName();
                 f["race"] = base && base->GetRace() ? base->GetRace()->GetName() : "unknown";
                 f["level"] = actor->GetLevel();
-                f["distance"] = distance;
                 f["isDead"] = actor->IsDead();
                 f["isEssential"] = actor->IsEssential();
                 f["isInCombat"] = actor->IsInCombat();
+                f["followerBy"] = why[actor->GetFormID()];
+
+                const bool loaded = actor->Is3DLoaded();
+                auto* cell = actor->GetParentCell();
+                if (!cell) cell = actor->GetSaveParentCell();
+                auto* world = actor->GetWorldspace();
+                const bool sameSpace = cell && playerCell && (cell == playerCell || (world && world == playerWorld));
+                f["loaded"] = loaded;
+                f["inPlayerCell"] = cell && cell == playerCell;
+                if (cell) f["cell"] = CellLabel(cell);
+                if (world) {
+                    const char* wn = world->GetName();
+                    const char* we = world->GetFormEditorID();
+                    f["worldspace"] = wn && wn[0] ? wn : (we && we[0] ? we : std::format("{:08X}", world->GetFormID()));
+                }
+                if (auto* loc = actor->GetCurrentLocation(); loc && loc->GetName() && loc->GetName()[0]) f["location"] = loc->GetName();
+                if (sameSpace) {
+                    const auto pos = actor->GetPosition();
+                    const float dx = pos.x - playerPos.x, dy = pos.y - playerPos.y, dz = pos.z - playerPos.z;
+                    f["distance"] = std::sqrt(dx * dx + dy * dy + dz * dz);
+                } else {
+                    f["distance"] = nullptr;
+                }
+                if (!loaded) {
+                    ++notLoaded;
+                    f["note"] = "Not loaded: in a cell away from the player. MoveActorTo(refId) brings them to her.";
+                }
 
                 if (avo) {
                     f["health"] = avo->GetActorValue(RE::ActorValue::kHealth);
                     f["healthMax"] = Helpers::ActorValueMax(actor, RE::ActorValue::kHealth);
                 }
-
-                // Class
-                if (base && base->npcClass) {
-                    f["class"] = base->npcClass->GetName();
-                }
-
+                if (base && base->npcClass) f["class"] = base->npcClass->GetName();
                 followers.push_back(f);
             } catch (...) {
                 continue;
             }
         }
 
-        return {{"followers", followers}, {"count", followers.size()}};
+        json result = {{"followers", followers}, {"count", followers.size()}, {"notLoaded", notLoaded}};
+        if (!includeUnloaded) result["scope"] = "loaded area only";
+        return result;
     }
 
     json GetDetectionLevel(const std::string& refFormIdHex) {

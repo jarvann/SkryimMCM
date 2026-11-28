@@ -168,7 +168,10 @@ namespace SkyrimMCP::Protocol {
         noParam("get_magic_resistances", []() { return GameInterface::GetMagicResistances(); });
         noParam("get_disease_status", []() { return GameInterface::GetDiseaseStatus(); });
         noParam("get_powers", []() { return GameInterface::GetPowers(); });
-        noParam("get_followers", []() { return GameInterface::GetFollowers(); });
+        registry["get_followers"] = [](const std::string& id, const json& params) {
+            const bool includeUnloaded = params.value("includeUnloaded", true);
+            return GameThread(id, [includeUnloaded]() { return GameInterface::GetFollowers(includeUnloaded); });
+        };
         noParam("toggle_immortal_mode", []() { return GameInterface::ToggleImmortalMode(); });
         noParam("get_combat_state", []() { return GameInterface::GetCombatState(); });
         noParam("get_menu_state", []() { return GameInterface::GetMenuState(); });

@@ -184,7 +184,7 @@ namespace SkyrimMCP {
         inline json GetNearbyNPCs(float radius) { return NPCManager::GetNearbyNPCs(radius); }
         inline json GetActorInfo(const std::string& formIdHex) { return NPCManager::GetActorInfo(formIdHex); }
         inline json GetNPCDetailedInfo(const std::string& refFormIdHex) { return NPCManager::GetNPCDetailedInfo(refFormIdHex); }
-        inline json GetFollowers() { return NPCManager::GetFollowers(); }
+        inline json GetFollowers(bool includeUnloaded = true) { return NPCManager::GetFollowers(includeUnloaded); }
         inline json GetDetectionLevel(const std::string& refFormIdHex) { return NPCManager::GetDetectionLevel(refFormIdHex); }
         inline json MoveActorTo(const std::string& actorFormIdHex, const std::string& targetCellOrRefId) { return NPCManager::MoveActorTo(actorFormIdHex, targetCellOrRefId); }
         inline json SetRelationshipRank(const std::string& actorFormIdHex, int rank) { return NPCManager::SetRelationshipRank(actorFormIdHex, rank); }

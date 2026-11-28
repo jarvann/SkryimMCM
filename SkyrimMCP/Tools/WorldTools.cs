@@ -191,13 +191,13 @@ public class WorldTools : ToolBase
         return null;
     }
 
-    // Followers by reference ID, with names (only followers in loaded cells are found).
+    // Followers by reference ID, with names (only followers in loaded cells: the ones a move can leave behind).
     private async Task<Dictionary<string, string>> FollowerNames()
     {
         var map = new Dictionary<string, string>();
         try
         {
-            var followers = await _pipe.SendRequestAsync("get_followers");
+            var followers = await _pipe.SendRequestAsync("get_followers", new JsonObject { ["includeUnloaded"] = false });
             foreach (var f in (followers?["followers"] as JsonArray ?? new JsonArray()).OfType<JsonObject>())
                 if (f["refId"]?.ToString() is string id) map[id] = f["name"]?.ToString() ?? id;
         }
@@ -220,9 +220,10 @@ public class WorldTools : ToolBase
             async Task<Dictionary<string, double>> Near()
             {
                 var near = new Dictionary<string, double>();
-                var followers = await _pipe.SendRequestAsync("get_followers");
+                // Loaded area only: a follower far away (or with no distance) counts as left behind.
+                var followers = await _pipe.SendRequestAsync("get_followers", new JsonObject { ["includeUnloaded"] = false });
                 foreach (var f in (followers?["followers"] as JsonArray ?? new JsonArray()).OfType<JsonObject>())
-                    if (f["refId"]?.ToString() is string id) near[id] = f["distance"]?.GetValue<double>() ?? 0;
+                    if (f["refId"]?.ToString() is string id && f["distance"] is JsonValue d) near[id] = d.GetValue<double>();
                 return near;
             }
             var now = await Near();
