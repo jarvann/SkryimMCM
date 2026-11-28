@@ -23,6 +23,9 @@ public class VoiceTools : ToolBase
     // voices are left out: a clone made from a recording may be a real person's voice (a game's voice actor included) that isn't theirs.
     private static bool Cloned(ElevenLabsVoice.VoiceInfo v) => v.Category is ("cloned" or "professional") && !v.FromLibrary;
 
+    // Library voice names from recent searches (voice ID -> name), so AddLibraryVoice can name the voice it adds.
+    private static readonly Dictionary<string, string> LibraryNames = new(StringComparer.Ordinal);
+
     private const string ClonedRefusal = "SkyLink uses ElevenLabs' stock, designed and Voice Library voices, not the account's own clones: a clone " +
         "may be a real person's voice (a game's voice actor included) that isn't the player's to use. Pick another from ListElevenLabsVoices, " +
         "find one with SearchVoiceLibrary, or design one on ElevenLabs.";
@@ -89,6 +92,12 @@ public class VoiceTools : ToolBase
         if (string.IsNullOrWhiteSpace(description)) return new { error = "description is needed: a few words about the voice ('old woman', 'deep calm man')." };
         var (voices, why) = await ElevenLabsVoice.SearchLibraryAsync(description, Math.Clamp(count, 1, 30), CancellationToken.None);
         if (voices == null) return new { error = why };
+        // Steam test 2026-11-28: "old woman" listed Spanish, Indonesian and Catalan voices before the one English one. Unless a language
+        // is asked for, English voices come first (the order is otherwise the library's).
+        var askedLanguage = ElevenLabsVoice.SearchWords(description).Any(w => w is not ("english" or "british" or "american") &&
+            voices.Any(v => string.Equals(v.Language, w, StringComparison.OrdinalIgnoreCase) || (v.Accent?.Contains(w, StringComparison.OrdinalIgnoreCase) ?? false)));
+        if (!askedLanguage) voices = voices.OrderBy(v => v.Language is null or "en" ? 0 : 1).ToList();
+        lock (LibraryNames) foreach (var v in voices) LibraryNames[v.VoiceId] = v.Name;
         return new
         {
             search = description.Trim(),
@@ -113,11 +122,14 @@ public class VoiceTools : ToolBase
     [Description("Add a voice from ElevenLabs' public Voice Library to the player's account, so SetElevenLabsVoice can give it to a character. " +
         "ownerId and voiceId: from SearchVoiceLibrary. name: what it is called in the player's voice list (default: the library name). " +
         "Without confirm it only asks the player (adding changes their ElevenLabs account; plans limit how many library voices it can hold). " +
-        "confirm: true once the player agreed. Needs a key with Voices set to write (ElevenLabs: Developers, API keys); OpenApiKeyPage " +
-        "replaces the stored key. Costs no credits.")]
+        "confirm: true once the player agreed. If ElevenLabs refuses the stored key for this, a key with Voices set to write is needed " +
+        "(ElevenLabs: Developers, API keys; OpenApiKeyPage replaces the stored key). Costs no credits.")]
     public async Task<object> AddLibraryVoice(string ownerId, string voiceId, string? name = null, bool confirm = false)
     {
-        var label = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
+        // Steam test 2026-11-28: with no name the voice was saved as "Library <id>": the library name from the last search is the default.
+        string? known;
+        lock (LibraryNames) LibraryNames.TryGetValue(voiceId?.Trim() ?? "", out known);
+        var label = string.IsNullOrWhiteSpace(name) ? known : name.Trim();
         if (!confirm)
         {
             return new
