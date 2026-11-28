@@ -278,11 +278,17 @@ public static class PluginFile
         var header = ReadHeader(r, name);
         var list = new List<JsonObject>();
         var hdr = new byte[24];
+        uint? topic = null;   // FEAT-294: the topic whose child group (type 7) is being read
         while (list.Count < max && r.TryRead(hdr))
         {
             var type = Encoding.ASCII.GetString(hdr, 0, 4);
             var size = BinaryPrimitives.ReadUInt32LittleEndian(hdr.AsSpan(4));
-            if (type == "GRUP") continue;
+            if (type == "GRUP")
+            {
+                topic = BinaryPrimitives.ReadInt32LittleEndian(hdr.AsSpan(12)) == 7 ? BinaryPrimitives.ReadUInt32LittleEndian(hdr.AsSpan(8)) : null;
+                continue;
+            }
+            if (type != "INFO") topic = null;
             if (onlyType != null && type != onlyType) { r.Skip(size); continue; }
             var flags = BinaryPrimitives.ReadUInt32LittleEndian(hdr.AsSpan(8));
             var formId = BinaryPrimitives.ReadUInt32LittleEndian(hdr.AsSpan(12));
@@ -292,10 +298,13 @@ public static class PluginFile
             var data = new byte[size];
             if (!r.TryRead(data)) throw new InvalidDataException($"{name} ends inside a {type} record.");
             var fields = new JsonArray();
+            if (type == "INFO" && topic is uint parent) o["topic"] = $"0x{parent:X8}";
+            string? lastInput = null;
             foreach (var (ft, value) in Fields(data))
             {
                 fields.Add($"{ft}({value.Length})");
                 var v = value.Span;
+                if (DecodeDialogue(o, type, ft, v, header.Localized, ref lastInput)) continue;
                 switch (ft)
                 {
                     case "EDID": o["editorId"] = ZString(v); break;
@@ -317,6 +326,60 @@ public static class PluginFile
             list.Add(o);
         }
         return list;
+    }
+
+    static string Hex(ReadOnlySpan<byte> v, int at) => $"0x{BinaryPrimitives.ReadUInt32LittleEndian(v[at..]):X8}";
+
+    static JsonArray Add(JsonObject o, string key)
+    {
+        if (o[key] is JsonArray a) return a;
+        var n = new JsonArray();
+        o[key] = n;
+        return n;
+    }
+
+    /// <summary>FEAT-294/295: the fields of topics, responses, branches, packages, keywords and quest dialogue that a round trip checks.</summary>
+    static bool DecodeDialogue(JsonObject o, string type, string ft, ReadOnlySpan<byte> v, bool localized, ref string? lastInput)
+    {
+        switch (type, ft)
+        {
+            case ("DIAL", "FULL") when !localized: o["prompt"] = ZString(v); return true;
+            case ("DIAL", "PNAM") when v.Length == 4: o["priority"] = BinaryPrimitives.ReadSingleLittleEndian(v); return true;
+            case ("DIAL", "BNAM") when v.Length == 4: o["branch"] = Hex(v, 0); return true;
+            case ("DIAL" or "DLBR" or "PACK", "QNAM") when v.Length == 4: o["quest"] = Hex(v, 0); return true;
+            case ("DIAL", "DATA") when v.Length == 4: o["category"] = v[1]; o["subtype"] = BinaryPrimitives.ReadUInt16LittleEndian(v[2..]); o["topicFlags"] = v[0]; return true;
+            case ("DIAL", "SNAM") when v.Length == 4: o["subtypeName"] = Encoding.ASCII.GetString(v); return true;
+            case ("DIAL", "TIFC") when v.Length == 4: o["infoCount"] = BinaryPrimitives.ReadUInt32LittleEndian(v); return true;
+            case ("INFO", "ENAM") when v.Length == 4: o["infoFlags"] = BinaryPrimitives.ReadUInt16LittleEndian(v); o["resetHours"] = BinaryPrimitives.ReadUInt16LittleEndian(v[2..]); return true;
+            case ("INFO", "PNAM") when v.Length == 4: o["previous"] = Hex(v, 0); return true;
+            case ("INFO", "TRDT") when v.Length == 24: Add(o, "responseNumbers").Add((int)v[12]); return true;
+            case ("INFO", "NAM1") when !localized: Add(o, "responses").Add(ZString(v)); return true;
+            case ("INFO" or "QUST" or "PACK", "CTDA") when v.Length == 32:
+                Add(o, "conditions").Add(new JsonObject
+                {
+                    ["function"] = BinaryPrimitives.ReadUInt16LittleEndian(v[8..]), ["operator"] = v[0] >> 5, ["or"] = (v[0] & 1) != 0,
+                    ["value"] = BinaryPrimitives.ReadSingleLittleEndian(v[4..]), ["param"] = Hex(v, 12), ["runOn"] = BinaryPrimitives.ReadUInt32LittleEndian(v[20..]),
+                });
+                return true;
+            case ("DLBR", "TNAM") when v.Length == 4: o["branchCategory"] = BinaryPrimitives.ReadUInt32LittleEndian(v); return true;
+            case ("DLBR", "DNAM") when v.Length == 4: o["branchFlags"] = BinaryPrimitives.ReadUInt32LittleEndian(v); return true;
+            case ("DLBR", "SNAM") when v.Length == 4: o["startTopic"] = Hex(v, 0); return true;
+            case ("PACK", "PKCU") when v.Length == 12: o["inputs"] = BinaryPrimitives.ReadUInt32LittleEndian(v); o["procedureTemplate"] = Hex(v, 4); return true;
+            case ("PACK", "PSDT") when v.Length == 12:
+                o["hour"] = (sbyte)v[3];
+                o["minutes"] = BinaryPrimitives.ReadInt32LittleEndian(v[8..]);
+                return true;
+            case ("PACK", "ANAM"): lastInput = ZString(v); return true;
+            case ("PACK", "PLDT") when v.Length == 12 && lastInput == "Location":
+                o["location"] = new JsonObject
+                {
+                    ["kind"] = BinaryPrimitives.ReadUInt32LittleEndian(v), ["target"] = Hex(v, 4), ["radius"] = BinaryPrimitives.ReadInt32LittleEndian(v[8..]),
+                };
+                return true;
+            case ("QUST", "ALPC") when v.Length == 4: Add(o, "aliasPackages").Add(Hex(v, 0)); return true;
+            case ("QUST", "FNAM") when v.Length == 4: Add(o, "aliasFlags").Add(BinaryPrimitives.ReadUInt32LittleEndian(v)); return true;
+            default: return false;
+        }
     }
 
     /// <summary>The primary scripts section of a VMAD field (what every record type shares); fragments are only counted.</summary>
@@ -467,10 +530,17 @@ public sealed class NewQuest : NewRecord
     public byte Priority { get; init; }
     public List<NewScript> Scripts { get; init; } = [];
     public List<NewAlias> Aliases { get; init; } = [];
+    /// <summary>FEAT-294: more DNAM flags; 0x0010 is set on the game's own start-game-enabled dialogue quests (0x0011).</summary>
+    public ushort ExtraFlags { get; init; }
+    /// <summary>FEAT-294: conditions every line of the quest's dialogue must pass (the quest's dialogue conditions, before NEXT).</summary>
+    public List<NewCondition> DialogueConditions { get; init; } = [];
 }
 
-/// <summary>A quest alias: an existing reference (Forced), or one the quest makes (Create, a base form) at another alias.</summary>
-public sealed record NewAlias(uint Id, string Name, string? Forced = null, string? Create = null, uint CreateAt = 0);
+/// <summary>
+/// A quest alias: an existing reference (Forced), or one the quest makes (Create, a base form) at another alias. Flags (FNAM): 0x2 optional.
+/// Packages (FEAT-295): the alias's own AI packages, which the reference in it runs before its own.
+/// </summary>
+public sealed record NewAlias(uint Id, string Name, string? Forced = null, string? Create = null, uint CreateAt = 0, uint Flags = 0, List<string>? Packages = null);
 
 /// <summary>A colour (hair, skin). 1.6: an exported character's own hair colour.</summary>
 public sealed class NewColour : NewRecord
@@ -565,7 +635,7 @@ public sealed class BuiltPlugin
 }
 
 /// <summary>Writes small plugins: TES4 header, then one top group per record type in the game's own group order.</summary>
-public static class PluginWriter
+public static partial class PluginWriter
 {
     // Top-group order as Skyrim.esm stores it (UESP); the engine may not care, but other tools expect it.
     static readonly string[] GroupOrder = ("GMST KYWD LCRT AACT TXST GLOB CLAS FACT HDPT HAIR EYES RACE SOUN ASPC MGEF SCPT LTEX ENCH SPEL SCRL " +
@@ -581,17 +651,20 @@ public static class PluginWriter
 
     /// <summary>
     /// Builds the plugin in memory. loadOrderIndex orders the masters the way the game loads them (unknown ones keep their place
-    /// at the end). Throws ArgumentException with a plain message for anything that can't be written.
+    /// at the end). recordSource (FEAT-295) gives the fields of a game record a package is copied from ("Skyrim.esm|0x000DD837"), or
+    /// null when it can't be read. Throws ArgumentException with a plain message for anything that can't be written.
     /// </summary>
-    public static BuiltPlugin Build(NewPlugin spec, Func<string, int?>? loadOrderIndex = null)
+    public static BuiltPlugin Build(NewPlugin spec, Func<string, int?>? loadOrderIndex = null, Func<string, byte[]?>? recordSource = null)
     {
         var ext = Path.GetExtension(spec.Name).ToLowerInvariant();
         var light = spec.Light || ext == ".esl";
         var notes = new List<string>();
         if (spec.Records.Count == 0) throw new ArgumentException("No records to write.");
-        var dup = spec.Records.GroupBy(r => r.EditorId, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
+        // FEAT-294: a topic's responses are records too (in the topic's child group), with form IDs of their own.
+        var all = spec.Records.Concat(spec.Records.OfType<NewTopic>().SelectMany(t => t.Infos)).ToList();
+        var dup = all.GroupBy(r => r.EditorId, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
         if (dup != null) throw new ArgumentException($"Editor ID '{dup.Key}' is used twice.");
-        foreach (var r in spec.Records)
+        foreach (var r in all)
             if (!EditorIdPattern.IsMatch(r.EditorId))
                 throw new ArgumentException($"Editor ID '{r.EditorId}': use letters, digits and underscores, starting with a letter.");
 
@@ -623,6 +696,9 @@ public static class PluginWriter
             foreach (var r in npc.References())
                 if (ObjectRef.Match(r) is { Success: true } m && !IsSelf(m.Groups["plugin"].Value, spec.Name))
                     AddMaster(m.Groups["plugin"].Value);
+        foreach (var r in all.SelectMany(DialogueReferences))
+            if (ObjectRef.Match(r) is { Success: true } m && !IsSelf(m.Groups["plugin"].Value, spec.Name))
+                AddMaster(m.Groups["plugin"].Value);
         if (masters.Count > asked) notes.Add($"Added as masters because records or script properties point at them: {string.Join(", ", masters.Skip(asked))}.");
         if (loadOrderIndex != null)
         {
@@ -631,6 +707,9 @@ public static class PluginWriter
             masters = sorted;
         }
         if (masters.Count > 253) throw new ArgumentException("Too many masters (a plugin can have at most 253).");
+        // A copied package keeps the game's own references inside it (its procedure template, object lists), which are Skyrim.esm's.
+        if (all.OfType<NewPackage>().Any() && (masters.Count == 0 || !masters[0].Equals("Skyrim.esm", StringComparison.OrdinalIgnoreCase)))
+            throw new ArgumentException("A plugin with copied packages needs Skyrim.esm as its first master.");
 
         // Object IDs: from 0x800 up as the Creation Kit does; a light plugin past 0xFFF wraps to 0x001 and needs a 1.71 header.
         var top = (uint)masters.Count << 24;
@@ -638,18 +717,18 @@ public static class PluginWriter
         uint next = 0x800;
         var needs171 = false;
         var taken = new HashSet<uint>();
-        foreach (var r in spec.Records)
+        foreach (var r in all)
         {
             if (r.ObjectId is not uint fixedId) continue;
             if (fixedId is < 0x800 or > 0xFFF) throw new ArgumentException($"{r.EditorId}: a fixed object ID is 0x800 to 0xFFF.");
             if (!taken.Add(fixedId)) throw new ArgumentException($"{r.EditorId}: object ID 0x{fixedId:X3} is used twice.");
         }
-        foreach (var r in spec.Records.OrderBy(r => GroupIndex(r.Type)))
+        foreach (var r in all.OrderBy(r => GroupIndex(r.Type)))
         {
             if (r.ObjectId is uint own) { assigned.Add((r.Type, r.EditorId, top | own)); continue; }
             while (taken.Contains(next)) next++;
             if (light && next > 0xFFF) { next = 0x001; needs171 = true; }
-            if (light && needs171 && next >= 0x800) throw new ArgumentException($"Too many records for a light plugin ({spec.Records.Count}; at most 4,095).");
+            if (light && needs171 && next >= 0x800) throw new ArgumentException($"Too many records for a light plugin ({all.Count}; at most 4,095).");
             assigned.Add((r.Type, r.EditorId, top | next));
             next++;
         }
@@ -695,12 +774,13 @@ public static class PluginWriter
                         if (q.Scripts.Count > 0) Field(fields, "VMAD", Vmad(q, ResolveObject));
                         if (!string.IsNullOrEmpty(q.Name)) Field(fields, "FULL", ZString(q.Name));
                         var dnam = new byte[12];
-                        ushort qf = 0;
+                        ushort qf = q.ExtraFlags;
                         if (q.StartGameEnabled) qf |= 0x0001;
                         if (q.RunOnce) qf |= 0x0100;
                         BinaryPrimitives.WriteUInt16LittleEndian(dnam, qf);
                         dnam[2] = Math.Min(q.Priority, (byte)100);
                         Field(fields, "DNAM", dnam);
+                        foreach (var c in q.DialogueConditions) WriteCondition(fields, c, text => ResolveObject(text, $"{q.EditorId}.conditions"));
                         // Vanilla quests carry the condition-list marker and the next alias ID even when both are empty.
                         Field(fields, "NEXT", []);
                         var nextAlias = new byte[4];
@@ -735,9 +815,38 @@ public static class PluginWriter
                     case NewNpc npc:
                         WriteNpc(fields, npc, ResolveObject);
                         break;
+                    case NewKeyword keyword:
+                        WriteKeyword(fields, keyword);
+                        break;
+                    case NewTopic topic:
+                        WriteTopic(fields, topic, text => ResolveObject(text, topic.EditorId));
+                        break;
+                    case NewBranch branch:
+                        WriteBranch(fields, branch, text => ResolveObject(text, branch.EditorId));
+                        break;
+                    case NewPackage package:
+                        var template = recordSource?.Invoke(package.Template)
+                            ?? throw new ArgumentException($"{package.EditorId}: the game's package {package.Template} couldn't be read to copy (is Skyrim.esm in the game's Data folder?).");
+                        WritePackage(fields, package, template, text => ResolveObject(text, package.EditorId));
+                        break;
                     default: throw new ArgumentException($"Record type {r.Type} isn't supported yet.");
                 }
                 Record(g, r.Type, flags, ids[r.EditorId], fields.ToArray());
+                // FEAT-294: a topic's responses follow it in a child group (type 7) labelled with the topic's form ID.
+                if (r is NewTopic withInfos && withInfos.Infos.Count > 0)
+                {
+                    using var children = new MemoryStream();
+                    uint previous = 0;
+                    foreach (var info in withInfos.Infos)
+                    {
+                        var infoFields = new MemoryStream();
+                        WriteInfo(infoFields, info, previous, text => ResolveObject(text, $"{withInfos.EditorId} response"));
+                        Record(children, "INFO", 0, ids[info.EditorId], infoFields.ToArray());
+                        previous = ids[info.EditorId];
+                    }
+                    WriteGroup(g, ids[withInfos.EditorId], 7, children.ToArray());
+                    groups++;
+                }
             }
             WriteGroup(body, group.Key, g.ToArray());
             groups++;
@@ -746,7 +855,7 @@ public static class PluginWriter
         var version = needs171 ? 1.71f : 1.70f;
         var hedr = new byte[12];
         BinaryPrimitives.WriteSingleLittleEndian(hedr, version);
-        BinaryPrimitives.WriteInt32LittleEndian(hedr.AsSpan(4), spec.Records.Count + groups);
+        BinaryPrimitives.WriteInt32LittleEndian(hedr.AsSpan(4), all.Count + groups);
         BinaryPrimitives.WriteUInt32LittleEndian(hedr.AsSpan(8), next);
         var tes4 = new MemoryStream();
         Field(tes4, "HEDR", hedr);
@@ -767,7 +876,7 @@ public static class PluginWriter
         return new BuiltPlugin
         {
             Bytes = output.ToArray(), Masters = masters, Assigned = assigned, Version = version, NextObjectId = next,
-            NumRecords = spec.Records.Count + groups, Flags = fileFlags, Notes = notes,
+            NumRecords = all.Count + groups, Flags = fileFlags, Notes = notes,
         };
     }
 
@@ -775,10 +884,9 @@ public static class PluginWriter
     // at another alias, then no voice types and the end marker.
     static void WriteAlias(Stream f, NewAlias a, Func<string, uint> resolve)
     {
-        static byte[] U32(uint v) { var b = new byte[4]; BinaryPrimitives.WriteUInt32LittleEndian(b, v); return b; }
         Field(f, "ALST", U32(a.Id));
         Field(f, "ALID", ZString(a.Name));
-        Field(f, "FNAM", U32(0));
+        Field(f, "FNAM", U32(a.Flags));
         if (a.Forced != null) Field(f, "ALFR", U32(resolve(a.Forced)));
         if (a.Create != null)
         {
@@ -786,6 +894,8 @@ public static class PluginWriter
             Field(f, "ALCA", U32(a.CreateAt));
             Field(f, "ALCL", U32(0));
         }
+        // As DialogueFollower's Follower alias: the packages, then the voice types and the end marker.
+        foreach (var package in a.Packages ?? []) Field(f, "ALPC", U32(resolve(package)));
         Field(f, "VTCK", U32(0));
         Field(f, "ALED", []);
     }
@@ -1009,6 +1119,47 @@ public static class PluginWriter
         o.Write(data);
     }
 
+    // A child group: label is the parent record's form ID (type 7: a topic's responses).
+    static void WriteGroup(Stream o, uint label, int type, byte[] content)
+    {
+        Span<byte> h = stackalloc byte[24];
+        h.Clear();
+        Encoding.ASCII.GetBytes("GRUP", h);
+        BinaryPrimitives.WriteUInt32LittleEndian(h[4..], (uint)(content.Length + 24));
+        BinaryPrimitives.WriteUInt32LittleEndian(h[8..], label);
+        BinaryPrimitives.WriteInt32LittleEndian(h[12..], type);
+        o.Write(h);
+        o.Write(content);
+    }
+
+    // The references FEAT-294 and FEAT-295 records hold, for the masters list.
+    static IEnumerable<string> DialogueReferences(NewRecord r)
+    {
+        switch (r)
+        {
+            case NewTopic t:
+                yield return t.Quest;
+                if (t.Branch != null) yield return t.Branch;
+                break;
+            case NewInfo i:
+                foreach (var c in i.Conditions) if (c.Param != null) yield return c.Param;
+                break;
+            case NewBranch b:
+                yield return b.Quest;
+                yield return b.StartTopic;
+                break;
+            case NewPackage p:
+                yield return p.Template;
+                if (p.Location?.Target != null) yield return p.Location.Target;
+                if (p.OwnerQuest != null) yield return p.OwnerQuest;
+                break;
+            case NewQuest q:
+                foreach (var c in q.DialogueConditions) if (c.Param != null) yield return c.Param;
+                foreach (var package in q.Aliases.SelectMany(a => a.Packages ?? [])) yield return package;
+                break;
+        }
+    }
+
     static void WriteGroup(Stream o, string label, byte[] content)
     {
         Span<byte> h = stackalloc byte[24];
@@ -1115,7 +1266,36 @@ public static class PluginWriter
                             ?? throw new ArgumentException($"{where}: each relation needs a \"faction\"."), (int)(r["reaction"] == null ? 2 : Number(r["reaction"], where)))).ToList(),
                     });
                     break;
-                default: throw new ArgumentException($"{where}: type '{kind}' isn't supported yet (GLOB, QUST, NPC_, FACT).");
+                case "KYWD" or "KEYWORD":
+                    list.Add(new NewKeyword { EditorId = edid, ObjectId = objectId });
+                    break;
+                case "PACK" or "PACKAGE":
+                    // FEAT-295: a copy of one of the game's packages with its own place and hours.
+                    PackageLocation? location = null;
+                    if (o["location"] is JsonObject lo)
+                    {
+                        var lk = (lo["kind"]?.ToString() ?? "").Trim().ToLowerInvariant() switch
+                        {
+                            "linkedref" or "linkedreference" => PackageLocationKind.LinkedReference,
+                            "nearref" or "nearreference" or "reference" => PackageLocationKind.NearReference,
+                            "alias" => PackageLocationKind.Alias,
+                            "editorlocation" or "neareditorlocation" => PackageLocationKind.NearEditorLocation,
+                            "self" or "nearself" => PackageLocationKind.NearSelf,
+                            var bad => throw new ArgumentException($"{where}: location kind '{bad}' isn't linkedRef, nearRef, alias, editorLocation or self."),
+                        };
+                        location = new PackageLocation(lk, (int)(lo["radius"] == null ? 512 : Number(lo["radius"], where)), lo["target"]?.ToString(),
+                            (uint)(lo["alias"] == null ? 0 : Number(lo["alias"], where)));
+                    }
+                    PackageSchedule? schedule = null;
+                    if (o["schedule"] is JsonObject so2)
+                        schedule = new PackageSchedule((int)Number(so2["hour"], where), (int)(so2["minutes"] == null ? 60 : Number(so2["minutes"], where)));
+                    list.Add(new NewPackage
+                    {
+                        EditorId = edid, ObjectId = objectId, Location = location, Schedule = schedule, OwnerQuest = Str("ownerQuest"),
+                        Template = Str("template") ?? throw new ArgumentException($"{where}: a package needs the game package to copy (template, such as Skyrim.esm|0x000DD837)."),
+                    });
+                    break;
+                default: throw new ArgumentException($"{where}: type '{kind}' isn't supported yet (GLOB, QUST, NPC_, FACT, KYWD, PACK).");
             }
         }
         return list;
