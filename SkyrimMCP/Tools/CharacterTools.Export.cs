@@ -54,6 +54,8 @@ public partial class CharacterTools
 
         var forms = (data["forms"] as JsonArray ?? []).OfType<JsonObject>().ToList();
         string? One(string kind) => forms.FirstOrDefault(f => f["kind"]?.ToString() == kind)?["stableId"]?.ToString();
+        // FEAT-295: a live routine puts SkyLinkAI.esp's behaviour packages first; the export writes its own copies, so they aren't taken.
+        string? OwnPackage() => forms.FirstOrDefault(f => f["kind"]?.ToString() == "package" && !string.Equals(f["plugin"]?.ToString(), "SkyLinkAI.esp", StringComparison.OrdinalIgnoreCase))?["stableId"]?.ToString();
         bool InFaction(string id) => forms.Any(f => f["kind"]?.ToString() == "faction" && f["stableId"]?.ToString() == id);
         // Player Family only when asked: its faction is SkyLinkAI.esp's, so the mod then depends on SkyLink AI (Cory, 2026-11-23).
         var familyRole = entry["family"]?.GetValue<string?>();
@@ -111,7 +113,7 @@ public partial class CharacterTools
             EditorId = id, ObjectId = 0x800, Name = data["name"]?.ToString(), Female = data["sex"]?.ToString() == "female", Unique = true,
             Essential = data["essential"]?.GetValue<bool>() == true, Protected = isFollower || data["protected"]?.GetValue<bool>() == true,
             Race = One("race")!, Voice = One("voice"), Class = One("class"), CombatStyle = One("combat style"), Skin = One("skin"),
-            Packages = [isFollower ? "Skyrim.esm|0x000956B8" : One("package") ?? "Skyrim.esm|0x000956B8"], Factions = factions,
+            Packages = [isFollower ? "Skyrim.esm|0x000956B8" : OwnPackage() ?? "Skyrim.esm|0x000956B8"], Factions = factions,
             HeadParts = forms.Where(f => f["kind"]?.ToString() == "head part").Select(f => f["stableId"]?.ToString()).OfType<string>().ToList(),
             HairColour = hair != null ? id + "HairColour" : null, HeadTexture = One("head texture set"), BodyTint = Rgb("bodyTint"),
             Outfit = worn.Count > 0 ? id + "Outfit" : null, LevelsWithPlayer = isFollower, Level = (ushort)Math.Clamp(data["level"]?.GetValue<int>() ?? 1, 1, 200),
@@ -320,6 +322,7 @@ public partial class CharacterTools
             dialogue = talkQuest == null ? (approvedLines.Count == 0 ? "none (no approved lines)" : "left out") : (object)new
             {
                 lines = approvedLines.Count, responses = voiceLines.Count, spoken, silent, voiceFolder = $@"sound\voice\{plugin}\{voiceType}", speech = speechNote,
+                voiceFilesKb = files.Where(f => f.Key.StartsWith(@"sound\", StringComparison.OrdinalIgnoreCase)).Sum(f => (long)f.Value.Length) / 1024,
                 notApproved = lineEntry == null ? 0 : DialogueStore.Lines(lineEntry).Count(l => l["approved"]?.GetValue<bool>() != true),
             },
             routine = routinePackages.Count == 0 ? null : new { packages = routinePackages.Select(p => p.EditorId), places = placeAliases.Select(a => a.Name), left = behaviourNotes },
@@ -330,7 +333,8 @@ public partial class CharacterTools
                 reference = homeRef, what = choices.FirstOrDefault(m => m["stableId"]?.ToString() == homeRef)?["what"]?.ToString(),
             },
             homeChoices = choices.Take(6),
-            files = files.Select(f => new { file = f.Key, kb = f.Value.Length / 1024 }),
+            // The voice files are counted under dialogue, not listed one by one.
+            files = files.Where(f => !f.Key.StartsWith(@"sound\", StringComparison.OrdinalIgnoreCase)).Select(f => new { file = f.Key, kb = f.Value.Length / 1024 }),
             zip = dryRun ? null : Path.Combine(folder, modName + ".zip"),
             requirements,
             meshesInTheFaceFile = embedded,

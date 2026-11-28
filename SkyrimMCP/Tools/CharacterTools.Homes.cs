@@ -121,6 +121,18 @@ public partial class CharacterTools
             var copy = entry.DeepClone().AsObject();
             copy["home"] = new JsonObject { ["name"] = chosen.Name, ["kind"] = chosen.Kind, ["ref"] = chosen.Ref };
             SlotRegistry.Reserve(slot, copy);
+            // FEAT-295: set_home puts the stay-put package on them; a routine they have goes back on (with its own places).
+            if (entry["behaviour"]?["plan"] is JsonObject plan)
+            {
+                string routineNote;
+                try
+                {
+                    await _pipe.SendRequestAsync("apply_behaviour", new JsonObject { ["refId"] = refId, ["plan"] = plan.DeepClone() });
+                    routineNote = "Their routine still uses its own places: SetCharacterBehaviour with home 'home' moves it to the new home.";
+                }
+                catch (McpException ex) { routineNote = "Their routine wasn't put back until the next load: " + ex.Message; }
+                return new { home = chosen.Name, kind = chosen.Kind, applied, familyHome = family, routine = routineNote };
+            }
         }
         return new { home = chosen.Name, kind = chosen.Kind, applied, familyHome = family };
     }
