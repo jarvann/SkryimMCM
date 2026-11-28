@@ -163,6 +163,7 @@ public partial class CharacterTools
             line["clips"] = clips;
             var wavs = new List<string>();
             string? failed = null;
+            var madeCharacters = 0;
             for (var i = 0; i < responses.Count && failed == null; i++)
             {
                 if (DialogueStore.Clip(line, i, responses[i]) is { } have) { wavs.Add(have["wav"]!.ToString()); continue; }
@@ -175,6 +176,7 @@ public partial class CharacterTools
                     foreach (var stale in clips.OfType<JsonObject>().Where(c => c["index"]?.GetValue<int>() == i).ToList()) clips.Remove(stale);
                     clips.Add(new JsonObject { ["index"] = i, ["text"] = responses[i], ["wav"] = clip.WavPath, ["lip"] = clip.LipPath, ["seconds"] = clip.Seconds });
                     wavs.Add(clip.WavPath);
+                    madeCharacters += responses[i].Length;
                 }
                 catch (Exception ex) when (ex is IOException or HttpRequestException or InvalidOperationException or UnauthorizedAccessException or TaskCanceledException)
                 {
@@ -182,6 +184,8 @@ public partial class CharacterTools
                 }
             }
             speech = failed != null ? "Speech failed: " + failed : PcAudio.PlayInTurn(wavs) is string notPlayed ? "Made, but not played: " + notPlayed : "Playing on the PC now.";
+            // Steam test 2026-11-28: auditions spent credits without saying so. About one credit a character (eleven_multilingual_v2).
+            speech += madeCharacters > 0 ? $" Spoken now: {madeCharacters} characters, about {madeCharacters} ElevenLabs credits." : " Already spoken before in these words: no credits used.";
         }
         if (SaveLines(slot, entry) is string saveError) return new { error = saveError };
         return new
