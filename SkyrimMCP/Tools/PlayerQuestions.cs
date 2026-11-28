@@ -25,7 +25,11 @@ internal sealed record Question(string Parameter, string Header, string Text, IR
         parameter = Parameter,
         header = Header,
         askThePlayer = Text,
-        options = Options.Select(o => new { label = o.Label, value = o.Value.DeepClone() }),
+        // Steam 2026-11-28: the home question listed 39 houses as {label, value} pairs repeated in every reply (~1,500 tokens).
+        // When every option's value is its label, the options are plain strings: pass the chosen one back as it is.
+        options = Options.All(o => o.Value is JsonValue v && v.TryGetValue<string>(out var t) && t == o.Label)
+            ? (object)Options.Select(o => o.Label).ToList()
+            : Options.Select(o => new { label = o.Label, value = o.Value.DeepClone() }),
         ownAnswer = OwnAnswer ? true : (bool?)null,
     };
 }

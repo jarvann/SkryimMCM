@@ -883,9 +883,11 @@ namespace SkyrimMCP::NPCManager {
                 if (npc->GetAggressionLevel() >= RE::ACTOR_AGGRESSION::kVeryAggressive) score -= 8;  // someone's enemy: the last choice
                 const auto look = LooksAged(npc);
                 const int oldness = look.Oldness();
-                if (age == "old") score += oldness >= 2 ? 3 * oldness : oldness == 1 ? 1 : -6;
-                else if (age == "adult") score += oldness >= 3 ? -5 : look.detailAge >= 40 ? 1 : 0;
-                else if (age == "young") score -= 3 * oldness;
+                // Steam 2026-11-28: a grandmother came from a template that looked middle-aged and a father ("adult") from one that
+                // looked young: the age weighed less than base game, class and uniqueness (up to +9). It now outweighs them.
+                if (age == "old") score += oldness >= 3 ? 14 + oldness : oldness == 2 ? 8 : oldness == 1 ? 0 : -12;
+                else if (age == "adult") score += oldness >= 3 ? -8 : look.detailAge >= 40 ? 10 : look.detailAge > 0 ? 6 : 0;
+                else if (age == "young") score -= 5 * oldness;
                 else if (oldness >= 3) score -= 3;                             // not asked: the player's own generation is likelier
                 if (std::find(avoid.begin(), avoid.end(), id) != avoid.end()) score -= 6;
                 // Between templates as good as each other, a different one each time.
@@ -1783,6 +1785,7 @@ namespace SkyrimMCP::NPCManager {
             {"template", std::format("{:08X}", tmpl->GetFormID())},
             {"templateName", tmpl->GetName()},
             {"templateLooks", DescribeLook(LooksAged(tmpl))},
+            {"looks", DescribeLook(LooksAged(npc))},   // the character as made (hair colour and parts may differ from the template's)
             {"face", face},
             {"templateSharedHeadData", sharedHead},
             {"runtimeForm", (npc->GetFormID() >> 24) == 0xFF},
