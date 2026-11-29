@@ -5940,6 +5940,10 @@
             {
               "datetime": "2026-11-28T20:45",
               "note": "Steam round (section 8): passed. Fixed, not re-checked: ClearCharacterBehaviour reported markersRemoved 0 when the marker was already gone; ListCharacterBehaviour names the current activity instead of a form ID; a switched-off (disabled) object is refused with a plain reason."
+            },
+            {
+              "datetime": "2026-11-29T17:10",
+              "note": "Re-checked day 2: markersRemoved 1 after ClearCharacterBehaviour (bug 24 passed); Test Grandfather's daily routine walked him from Lakeview Manor to the shore marker at 08:30."
             }
           ],
           "targetRelease": "1.7",
@@ -7034,7 +7038,7 @@
         {
           "id": "FEAT-313",
           "type": "feature",
-          "status": "in-progress",
+          "status": "complete",
           "priority": "low",
           "title": "Relatives look their age and not alike: template by age, varied faces",
           "description": "Desktop 1.6 test: Roggvir and Roggvir Jr came from the same template with the same resemblance (likely the same face); the grandmother used the same young template as the other Nord women. SpawnNpc could take an age (young, adult, old: elder templates and head parts) and vary the template or face between relatives of one family.",
@@ -7050,6 +7054,10 @@
             {
               "datetime": "2026-11-28T20:45",
               "note": "Steam round (section 5): failed. Asked for an old grandmother, SpawnNpc picked template Fianna (NorthernWomen.esp), who has a young face; elder grey was stored at #8E8A86 and drew white (hair draws at twice the stored colour). Fixed, not re-checked: age scoring reworked (strong weight for old-looking templates, penalty for young ones), elder grey now #4E4B48, the spawn reply describes the look. FamilyStory: stillToMake no longer splits the living answer on commas or lists relatives already made (fixed)."
+            },
+            {
+              "datetime": "2026-11-29T17:10",
+              "note": "Re-checked day 2: Test Grandfather (age old) from Octieve San, looks old with grey hair (Cory: 'Old, grey hair'). Passed."
             }
           ],
           "targetRelease": "1.7",
@@ -7634,6 +7642,10 @@
             {
               "datetime": "2026-11-28T20:45",
               "note": "Cory: 'can we just build feat-316' (2026-11-28). Built and merged (feature/316-live-dialogue); esp rebuilt (329,873 bytes) with SkyLinkAI.seq, existing records unchanged; deployed to Steam. Not tested in game: Cory stopped before it. First item for the next session, on Test Father or Test Son (one restart)."
+            },
+            {
+              "datetime": "2026-11-29T17:10",
+              "note": "Steam round day 2 (Test Father, Test Son): topic line passed before the restart (text and subtitle at once, silent as designed) and after it (spoken, lips, subtitles, George and Daniel). Failed: idle lines play with subtitle and lips but no audio on both men, also when auditioned (Say); wav files valid. Greeting not observed. Found: once the game reads a live line (greetings and idle lines nearby too) it keeps SkyLinkAI.esp open (Restart Manager: Skyrim), so writes fail while it runs near them. Fixed and deployed: a live line is auditioned through its own topic (no write); words the game keeps out are kept in slots.json and written every 15 s while waiting, by RestartGame between quit and launch, and at server start. Next: find why idle lines are silent (out-of-menu Say of a topic, a line without its .lip, the greeting) and judge bug 17."
             }
           ],
           "targetRelease": "1.7",
@@ -7859,6 +7871,10 @@
             {
               "datetime": "2026-11-28T20:45",
               "note": "Fixed: StayHere (packages only) for SetHome and staying put; factions are cleared only at spawn. Test Son re-made a follower with MakeFollower held across a save and load. Not re-checked with a new follower given a home. Test Father's lost teammate flag still unexplained."
+            },
+            {
+              "datetime": "2026-11-29T17:10",
+              "note": "Day 2: Test Father had lost isPlayerTeammate but was still in Nether's Follower Framework slot 2 and in Convenient Horses' follower alias (Follower01, with a horse), so he ran CHFollowerGoToHorsePackage01 forever: left the house, couldn't be targeted, only saluted. Cleared by removing him from the NFF slot. A recruited slot character who loses the teammate flag ends up like this; the flag loss itself is still unexplained. Bug 18's fix not re-checked (the new relative isn't a follower)."
             }
           ],
           "targetRelease": "1.7",
@@ -7883,6 +7899,59 @@
           ],
           "targetRelease": "1.7",
           "dependsOn": []
+        },
+        {
+          "id": "BUG-155",
+          "type": "bug",
+          "status": "open",
+          "priority": "high",
+          "title": "Live idle lines play with subtitle and lips but no audio",
+          "description": "Steam round day 2: Test Son's and Test Father's idle lines (SkyLinkIdle, subtype IDLE) showed subtitles and moved the lips with no sound, also when said with AuditionCharacterLine (Say). Their topic replies, heard in the dialogue menu, are spoken. The wav files are PCM 22050 Hz mono 16-bit with sound in them, under the right voice type folders; the records match the topic's apart from the Random flag. Leads: lines said out in the world (not in the menu) are silent (test Say on a topic line); the known loose .wav + .lip bug (test a line without its .lip, or .fuz, which needs xWMA audio); the greeting not yet observed.",
+          "history": [
+            {
+              "datetime": "2026-11-29T17:10",
+              "note": "Logged. Blocks FEAT-316's idle lines and the in-game audition (bug 16/17)."
+            }
+          ],
+          "targetRelease": "1.7",
+          "dependsOn": [
+            "FEAT-316"
+          ]
+        },
+        {
+          "id": "FEAT-318",
+          "type": "feature",
+          "status": "planned",
+          "priority": "low",
+          "title": "Place an object: returns its reference and sets it level",
+          "description": "Tester request (day 2): placing an object with ExecuteConsoleCommand placeatme gave no refId (found with GetNearbyObjects) and copied the camera's pitch, so the fishing gear stood lopsided. A tool that places a form near the player or a marker, upright, and returns the new reference.",
+          "history": [
+            {
+              "datetime": "2026-11-29T17:10",
+              "note": "Logged from the Steam round."
+            }
+          ],
+          "targetRelease": "1.8",
+          "dependsOn": []
+        },
+        {
+          "id": "FEAT-319",
+          "type": "feature",
+          "status": "planned",
+          "priority": "low",
+          "title": "A fishing routine for made characters, at a usable fishing spot",
+          "description": "Tester request (day 2): a routine that has the character fish (the CC Fishing idle and furniture), and a placed fishing spot that works (the placed CC Fishing Supplies 060008A6 showed its model but had no interaction).",
+          "history": [
+            {
+              "datetime": "2026-11-29T17:10",
+              "note": "Logged from the Steam round."
+            }
+          ],
+          "targetRelease": "1.8",
+          "dependsOn": [
+            "FEAT-295",
+            "FEAT-318"
+          ]
         }
       ]
     }
