@@ -70,7 +70,8 @@ public partial class AppearanceTools
         if (plan?["part"] is JsonObject newPart && plan["replaces"] is JsonObject oldPart)
         {
             Follows(newPart, oldPart, follows);
-            var oldExtras = (oldPart["extraParts"] as JsonArray ?? []).OfType<JsonObject>().ToList();
+            var oldExtras = (oldPart["extraParts"] as JsonArray ?? []).OfType<JsonObject>()
+                .Concat((plan["alsoReplaces"] as JsonArray ?? []).OfType<JsonObject>()).ToList();   // a hairline listed on its own (bug 12)
             foreach (var extra in (newPart["extraParts"] as JsonArray ?? []).OfType<JsonObject>())
             {
                 var match = oldExtras.FirstOrDefault(o => o["type"]?.ToString() == extra["type"]?.ToString());
