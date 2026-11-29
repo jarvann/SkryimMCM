@@ -61,7 +61,7 @@ public class SessionTools : ToolBase
                 note = launch.exe == null ? launch.how : null,
             };
 
-        string? savedAs = null;
+        string? savedAs = null, liveWords = null;
         if (running)
         {
             if (saveFirst)
@@ -81,6 +81,8 @@ public class SessionTools : ToolBase
             if (!closed)
                 return new { error = "Skyrim is still running 90 seconds after the quit request (a mod may hold it, or it hung). Close it by hand, then call RestartGame again with saveFirst=false.", savedAs };
             await Task.Delay(3000);   // let SKSE and the mod manager let go of their files
+            // FEAT-316: live lines' words the running game kept out of SkyLinkAI.esp go in now, before it starts again.
+            liveWords = Dialogue.LiveDialogue.WriteLiveWords();
             // BUG-126: an MO2 started just for the game closes after it; a launch handed to it meanwhile was lost. Wait for it to go
             // (an MO2 window the player keeps open stays, and takes the launch).
             if (launch.how.StartsWith("through MO2", StringComparison.Ordinal))
@@ -114,6 +116,7 @@ public class SessionTools : ToolBase
             how = launch.how,
             launchExe = launch.exe,
             savedAs,
+            liveDialogueWords = liveWords == null ? null : "Some live lines' words still couldn't be written: " + liveWords,
             next = savedAs != null
                 ? $"Call WaitForSkyrim (timeoutSeconds 600 for a large load order), then LoadSave \"{savedAs}\"."
                 : "Call WaitForSkyrim (timeoutSeconds 600 for a large load order), then load a save.",

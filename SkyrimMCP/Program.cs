@@ -121,6 +121,8 @@ class Program
         // FEAT-294 hook (FEAT-293 connects here): character lines are spoken with the IVoiceSynth registered above; null (none
         // registered) leaves them as subtitles with silent voice files.
         Dialogue.DialogueVoice.Synth = Voice.CharacterVoices.Synth;   // FEAT-293 ElevenLabs on the player's key
+        // FEAT-316: live lines' words that a running game kept out of SkyLinkAI.esp before this server started are tried again.
+        Dialogue.LiveDialogue.WordsWaiting();
         await app.RunAsync();
     }
 }
