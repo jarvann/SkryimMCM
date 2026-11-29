@@ -814,13 +814,19 @@ namespace SkyrimMCP::AppearanceManager {
             // HairLineMaleElder4). ChangeHeadPart takes it off when the new part brings an extra part of that type, or when it was
             // the old part's extra; the plan must too, or the face file keeps the old hairline and slots.json puts it back on load.
             // Also when the part is already worn (a repair): a record an older build left with the old hairline is cleaned up.
+            // Hairlines are misc parts flagged as extra parts (Skyrim.esm: HairLineMaleElder4, type Misc, flags 0x0A), so the test is
+            // the flag: an extra part listed on its own that no remaining part brings, or that the old part brought, goes.
             json alsoReplaced = json::array();
             for (auto it2 = after.begin(); it2 != after.end();) {
                 auto* p = *it2;
                 bool goes = false;
-                if (p != newPart && p->type.get() != RE::BGSHeadPart::HeadPartType::kMisc) {
-                    for (auto* e : newPart->extraParts) if (e && e->type.get() == p->type.get()) goes = true;
+                if (p != newPart) {
                     if (oldPart && oldPart != newPart) for (auto* e : oldPart->extraParts) if (e == p) goes = true;
+                    if (!goes && p->IsExtraPart()) {
+                        bool brought = false;
+                        for (auto* q : after) if (q && q != p) for (auto* e : q->extraParts) if (e == p) brought = true;
+                        goes = !brought;
+                    }
                 }
                 if (goes) { alsoReplaced.push_back(PartDetail(p, false, 0)); it2 = after.erase(it2); }
                 else ++it2;
