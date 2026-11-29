@@ -113,7 +113,7 @@ public partial class CharacterTools
         if (string.IsNullOrWhiteSpace(name)) return new { error = "name is required" };
         var ageAsked = FamilyAges.Normal(age);
         if (!string.IsNullOrWhiteSpace(age) && ageAsked == null) return new { error = "age must be young, adult or old" };
-        if (await SafetyBlock("move") is string blocked) return new { error = "Not now: " + blocked };
+        if (await SafetyBlock("move") is string blocked) return new { error = blocked };
         if (face == "player" && await RaceMenu.RaceMenuOpenError() is string open) return new { error = open };
         var likenessNote = face == "player" && resemblance > 0 ? "resemblance isn't used with face 'player': it is the player's face" : null;
         var dress = string.IsNullOrWhiteSpace(outfit) ? face : outfit.Trim().ToLowerInvariant();

@@ -66,7 +66,7 @@ public class SessionTools : ToolBase
         {
             if (saveFirst)
             {
-                if (await SafetyBlock("move") is string blocked) return new { error = "Not now: " + blocked + " Nothing was saved or closed." };
+                if (await SafetyBlock("move") is string blocked) return new { error = blocked + " Nothing was saved or closed." };
                 savedAs = $"SkyLink_restart_{DateTime.Now:yyyyMMdd-HHmmss}";
                 var (error, _) = await SaveTools.RequestSaveEx(_pipe, savedAs, ignoreSaveRules);
                 if (error != null) return new { error = "Didn't restart: " + error };
