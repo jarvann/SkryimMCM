@@ -204,7 +204,7 @@ public partial class CharacterTools
                 byte[]? joined = null;
                 try { joined = LiveDialogue.JoinedClip(line, responses); }
                 catch (Exception ex) when (ex is IOException or InvalidDataException) { notSaid = ex.Message; }
-                notSaid = joined == null ? notSaid : await LiveSay.SayAsync(_pipe, refId, LiveDialogue.Plain(string.Join(" ", responses)), joined, DialogueStore.ClipFolder(slot));
+                notSaid = joined == null ? notSaid : await LiveSay.SayAsync(_pipe, refId, LiveDialogue.Plain(string.Join(" ", responses)), joined, DialogueStore.ClipFolder(slot), line);
             }
             if (failed == null && notSaid == null) { speech = "Said by the character in the game now."; shownBy = "As the character's own subtitles in the game."; }
             else speech = failed != null ? "Speech failed: " + failed : PcAudio.PlayInTurn(wavs) is string notPlayed ? "Made, but not played: " + notPlayed : $"Playing on the PC now (not in the game: {notSaid}).";

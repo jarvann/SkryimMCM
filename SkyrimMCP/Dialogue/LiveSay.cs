@@ -56,7 +56,9 @@ public static class LiveSay
     /// Has a slot character say text now with this clip (16-bit PCM .wav). Null when the game said it; else why not (the caller then
     /// plays it the old way). Needs: a dialogue slot, the audition voice file known to the game (from the start after it was made).
     /// </summary>
-    public static async Task<string?> SayAsync(IPipeClient pipe, string refId, string text, byte[] wav, string clipFolder)
+    /// <param name="line">The dialogue line being said, when it is one: a line already live in these words is said through its own
+    /// topic, so nothing is written (the game keeps SkyLinkAI.esp open once it has read a live line, Steam test 2026-11-29).</param>
+    public static async Task<string?> SayAsync(IPipeClient pipe, string refId, string text, byte[] wav, string clipFolder, JsonObject? line = null)
     {
         var talk = Talk(refId) ?? Assign(refId);
         if (talk?["plan"] is not JsonObject plan || talk["slot"]?.GetValue<int>() is not int slot)
@@ -74,10 +76,16 @@ public static class LiveSay
             return "the game doesn't know this character's voice files yet (made now: the game says lines itself from the next start)";
         }
         if (LiveDialogue.InstalledPlugin() is not string plugin) return "SkyLinkAI.esp wasn't found";
+        if (OwnTopic(talk, slot, line, voiceType, topic, plugin, text) is string own) return await Say(pipe, refId, own);
         if (LiveDialogue.WriteResponses(plugin, new Dictionary<uint, string> { [LiveDialogue.AuditionInfo(slot)] = text }).Values.FirstOrDefault() is string notWritten)
             return notWritten;
         var lip = await LipFor(clipFolder, wav, text);
         if (LiveDialogue.WriteVoice(rel, wav, lip) is string voiceNote) return voiceNote;
+        return await Say(pipe, refId, topic);
+    }
+
+    private static async Task<string?> Say(IPipeClient pipe, string refId, string topic)
+    {
         try
         {
             await pipe.SendRequestAsync("call_papyrus_function", new JsonObject
@@ -87,5 +95,33 @@ public static class LiveSay
             return null;
         }
         catch (McpException ex) { return "Say failed: " + ex.Message; }
+    }
+
+    /// <summary>
+    /// The live topic (form ID) that says this line as it stands, or null: the line is live, its words in the plugin are these, its voice
+    /// file is known to the game, and the topic can only pick this response (one greeting or idle line live, or a player topic).
+    /// </summary>
+    private static string? OwnTopic(JsonObject talk, int slot, JsonObject? line, string voiceType, string auditionTopic, string plugin, string text)
+    {
+        var id = line?["id"]?.ToString();
+        if (id == null || talk["live"] is not JsonArray live || talk["plan"] is not JsonObject plan) return null;
+        var entry = live.OfType<JsonObject>().FirstOrDefault(l => l["line"]?.ToString() == id);
+        if (entry == null || !uint.TryParse(entry["info"]?.ToString(), System.Globalization.NumberStyles.HexNumber, null, out var info)) return null;
+        var kind = entry["kind"]?.ToString();
+        (uint Dial, string EditorId)? own = kind switch
+        {
+            "greeting" when plan["greetings"]?.GetValue<int>() == 1 => (LiveDialogue.HelloTopic, LiveDialogue.HelloEditorId),
+            "idle" when plan["idles"]?.GetValue<int>() == 1 => (LiveDialogue.IdleTopic, LiveDialogue.IdleEditorId),
+            "topic" => Enumerable.Range(0, LiveDialogue.Topics).Where(j => LiveDialogue.TopicInfo(slot, j) == info)
+                           .Select(j => ((uint, string)?)(LiveDialogue.TopicDial(slot, j), LiveDialogue.TopicEditorId(slot, j))).FirstOrDefault(),
+            _ => null,
+        };
+        if (own is not { } found) return null;
+        var (dial, editorId) = found;
+        if (LiveDialogue.WordsIn(plugin, info) != LiveDialogue.Plain(text)) return null;
+        if (!LiveDialogue.KnownToGame(LiveDialogue.VoiceRel(voiceType, editorId, info) + ".wav")) return null;
+        // The audition topic's runtime form ID carries the plugin's light-plugin prefix: the same prefix with the topic's own ID.
+        if (!uint.TryParse(auditionTopic, System.Globalization.NumberStyles.HexNumber, null, out var audition)) return null;
+        return $"{(audition & 0xFFFFF000) | dial:X8}";
     }
 }

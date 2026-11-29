@@ -168,10 +168,27 @@ public static class LiveDialogue
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            foreach (var (_, _, id) in writes) result[id] = "the plugin couldn't be written (" + ex.Message + "); it's tried again on the next change";
+            foreach (var (_, _, id) in writes) result[id] = SharingViolation(ex)
+                ? "the game has SkyLinkAI.esp open (it opens it to read a live line's words and keeps it open), so new words can't go in until it lets go; they're tried again on the next change"
+                : "the plugin couldn't be written (" + ex.Message + "); it's tried again on the next change";
         }
         return result;
     }
+
+    /// <summary>The words a pool response holds in the plugin now (null when it can't be read or has no such field).</summary>
+    public static string? WordsIn(string pluginPath, uint info)
+    {
+        byte[] bytes;
+        try { bytes = File.ReadAllBytes(pluginPath); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+        if (!FindTextFields(bytes, [info], out _).TryGetValue(info, out var at)) return null;
+        var field = bytes.AsSpan((int)at, Capacity);
+        var len = field.IndexOf((byte)0);
+        return Encoding.Latin1.GetString(field[..(len < 0 ? Capacity : len)]);
+    }
+
+    // ERROR_SHARING_VIOLATION (32) or ERROR_LOCK_VIOLATION (33): another process (the game) has the file open.
+    private static bool SharingViolation(Exception ex) => ex is IOException && (ex.HResult & 0xFFFF) is 32 or 33;
 
     /// <summary>Where each wanted INFO's text field starts, after checking the record layout.</summary>
     public static Dictionary<uint, long> FindTextFields(byte[] plugin, HashSet<uint> objectIds, out string? problem)
