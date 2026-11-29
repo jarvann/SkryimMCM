@@ -67,7 +67,7 @@ public partial class CharacterTools
         copy["talk"] = new JsonObject
         {
             ["slot"] = talkSlot, ["plan"] = plan, ["voiceType"] = voiceType,
-            ["live"] = new JsonArray(live.Select(l => (JsonNode)new JsonObject { ["line"] = l.Id, ["kind"] = l.Kind, ["info"] = $"{l.Info:X3}" }).ToArray()),
+            ["live"] = new JsonArray(live.Select(l => (JsonNode)new JsonObject { ["line"] = l.Id, ["kind"] = l.Kind, ["info"] = $"{l.Info:X3}", ["text"] = l.Text }).ToArray()),
         };
         SlotRegistry.Reserve(slot, copy);
 
@@ -76,7 +76,7 @@ public partial class CharacterTools
         if (LiveDialogue.InstalledPlugin() is string plugin)
         {
             var wrote = LiveDialogue.WriteResponses(plugin, live.ToDictionary(l => l.Info, l => l.Text));
-            if (wrote.Values.FirstOrDefault(v => v != null) is string why) textNote = "The words aren't in yet: " + why;
+            if (wrote.Values.FirstOrDefault(v => v != null) is string why) { textNote = "The words aren't in yet: " + why; LiveDialogue.WordsWaiting(); }
         }
         else textNote = "SkyLinkAI.esp wasn't found, so the words couldn't be written.";
 
@@ -101,7 +101,7 @@ public partial class CharacterTools
                 var rel = LiveDialogue.VoiceRel(voiceType, l.Topic, l.Info);
                 if (LiveDialogue.WriteVoice(rel, wav, lip) is string note) { if (note.Contains("next game start")) nextStart = true; else voiceNote = note; }
             }
-            if (nextStart) voiceNote ??= "New voice files were made: the lines are heard (and lips move) from the next game start; the words show at once.";
+            if (nextStart) voiceNote ??= "New voice files were made: the lines are heard (and lips move) from the next game start" + (textNote == null ? "; the words show at once." : ".");
             if (standInProblem != null) voiceNote = (voiceNote + " Lip files: " + standInProblem).Trim();
         }
         return new

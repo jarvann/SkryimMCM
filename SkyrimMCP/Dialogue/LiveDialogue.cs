@@ -126,6 +126,42 @@ public static class LiveDialogue
     public static string? InstalledPlugin() =>
         SkyLinkSettings.GameFileFolders().AsEnumerable().Reverse().Select(f => Path.Combine(f, Plugin)).FirstOrDefault(File.Exists);
 
+    // ---- Words the game wouldn't let in yet ----
+    // Steam test 2026-11-29: the game opens SkyLinkAI.esp to read a live line's words (greetings and idle lines of characters nearby
+    // included) and keeps it open, so a write usually fails while it runs near them. Every live line's words are kept in slots.json
+    // (talk.live[].text) and written again whenever SkyLink can: a timer while words are waiting, RestartGame between quit and launch,
+    // and once at server start.
+    private static int s_waiting = 1;   // 1: try (set at start and after a refused write)
+    private static Timer? s_timer;
+
+    /// <summary>Writes every live line's words from slots.json. Null when all are in (or none); else why not.</summary>
+    public static string? WriteLiveWords()
+    {
+        if (InstalledPlugin() is not string plugin) return null;
+        var texts = new Dictionary<uint, string>();
+        foreach (var (_, node) in SlotRegistry.Load())
+            if (node?["talk"]?["live"] is JsonArray live)
+                foreach (var l in live.OfType<JsonObject>())
+                    if (l["text"]?.ToString() is string text && uint.TryParse(l["info"]?.ToString(), System.Globalization.NumberStyles.HexNumber, null, out var info))
+                        texts[info] = text;
+        if (texts.Count == 0) { Interlocked.Exchange(ref s_waiting, 0); return null; }
+        var why = WriteResponses(plugin, texts).Values.FirstOrDefault(v => v != null);
+        Interlocked.Exchange(ref s_waiting, why == null ? 0 : 1);
+        return why;
+    }
+
+    /// <summary>Some words are waiting: try again every 15 seconds until they're in.</summary>
+    public static void WordsWaiting()
+    {
+        Interlocked.Exchange(ref s_waiting, 1);
+        lock (typeof(LiveDialogue))
+            s_timer ??= new Timer(_ =>
+            {
+                if (Volatile.Read(ref s_waiting) == 0) return;
+                try { WriteLiveWords(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
+            }, null, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(15));
+    }
+
     /// <summary>
     /// Writes each response's words over its field in the installed plugin, in place and the same size. Checks first that the record
     /// is the pool's (an uncompressed INFO with one 512-byte text field), so a different or older plugin is never written to.
@@ -169,7 +205,7 @@ public static class LiveDialogue
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             foreach (var (_, _, id) in writes) result[id] = SharingViolation(ex)
-                ? "the game has SkyLinkAI.esp open (it opens it to read a live line's words and keeps it open), so new words can't go in until it lets go; they're tried again on the next change"
+                ? "the game has SkyLinkAI.esp open (it reads live lines' words from it and keeps it open), so new words go in as soon as it lets go: SkyLink keeps trying, and at the latest they're in when the game closes or RestartGame restarts it"
                 : "the plugin couldn't be written (" + ex.Message + "); it's tried again on the next change";
         }
         return result;
