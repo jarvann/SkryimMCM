@@ -5656,7 +5656,7 @@
         {
           "id": "FEAT-285",
           "type": "feature",
-          "status": "in-progress",
+          "status": "complete",
           "priority": "low",
           "title": "Use an installed journal mod's API to write notes in game",
           "description": "When GetJournal finds a journal/diary/notebook mod with a Papyrus API for its own entries, let the AI add notes through it (CallPapyrusFunction), so notes appear in the game without a SkyLink plugin. Falls back to AddNote (outside the game) when none is installed. Find candidate mods and their APIs first.",
@@ -5676,6 +5676,10 @@
             {
               "datetime": "2026-11-28T13:00",
               "note": "Built (JournalMods.cs): Dynamic Book Framework's DBF_ScriptUtil.AppendToFile(bookTitle, text) (checked in its source); AddNote also writes into a book (inGame, journalBook), SkyLink's notes file always written; GetJournal lists journal mods with canTakeNotes and their books. Journal Redesigned and SSE Journal have no notes API; Note Crafting and PNFS unverified (Nexus refused fetches). Testing needs Dynamic Book Framework installed."
+            },
+            {
+              "datetime": "2026-11-28T20:45",
+              "note": "Steam round (section 16): passed. Journal notes written through the installed journal mod."
             }
           ],
           "targetRelease": "1.7"
@@ -5683,7 +5687,7 @@
         {
           "id": "FEAT-289",
           "type": "feature",
-          "status": "in-progress",
+          "status": "complete",
           "priority": "medium",
           "title": "Save rules from save-limiting mods, checked before saving",
           "description": "Detect save-related mods (load order, SKSE DLLs, MCM menus: save, autosave, survival in the name, plus a short known list), read their rules from config files (the existing SKSE config readers), MCM values (MCM Helper through the Papyrus bridge) or game state (globals, quest stages), and turn them into plain rules. SaveGame, RestartGame and CleanAndReload check them before saving and a refused save names the mod and rule; 'why can't I save?' gets an answer. Unknown mods: show their save-related settings generically.",
@@ -5699,6 +5703,10 @@
             {
               "datetime": "2026-11-28T13:00",
               "note": "Built: get_game_safety reports savingDisabledByScript (Game.SetInChargen's flag, which Save Restrictions and bed/inn save mods use), waitingDisabledByScript, menuSavingAllowed; RequestSaveEx refuses while saving is disabled, naming the mod and rule (SaveGame, CheckSave, CleanAndReload, RestartGame, snapshot save) unless ignoreSaveRules is passed at the player's request. New GetSaveRules (Save Restrictions' toml in plain words, other save mods and their MCM Helper settings). Mods that hook the save itself aren't seen before a save. Awaiting the Steam test."
+            },
+            {
+              "datetime": "2026-11-28T20:45",
+              "note": "Steam round (section 14): passed after fixes: Safer Saving's rules read (SaferSaving.ini and _custom.ini), sitting rule corrected ('you must be sitting to save'), the mod that actually blocks named, three readings 150 ms apart so a flicker isn't reported; RestartGame's dry run warns when the save would be refused (saveWouldBeRefused)."
             }
           ],
           "targetRelease": "1.7"
@@ -5706,7 +5714,7 @@
         {
           "id": "BUG-098",
           "type": "bug",
-          "status": "in-progress",
+          "status": "complete",
           "priority": "low",
           "title": "A second game launch rotates the running game's recorder and log files",
           "description": "Launching the game while it already runs starts a second SkyrimSE that loads SKSE and the host before exiting: it renames the running game's crash-recorder.bin to previous and truncates SkyrimMCPPlugin.log. Seen 2026-11-21 on GOG (a launch through MO2 while the game ran). Fix: at start, if the current recorder file's process is a live SkyrimSE other than this one, leave the files alone (no recorder, append-only log).",
@@ -5722,6 +5730,10 @@
             {
               "datetime": "2026-11-28T13:00",
               "note": "Built (host DLL: Main.cpp, CrashRecorder): a launch that finds the recorder owned by a live SkyrimSE (same exe, not itself) leaves the recorder alone and logs to SkyrimMCPPlugin-second-launch.log. Needs a game restart to deploy; test by launching a second time while the game runs."
+            },
+            {
+              "datetime": "2026-11-28T20:45",
+              "note": "Fixed: CommonLib's SKSE::Init made its own logger and truncated SkyrimMCPPlugin.log on a second launch; now SKSE::Init(a_skse, { .log = false }). Re-checked in the Steam round (section 12, second launch through the SKSE loader: Steam refuses a second launch)."
             }
           ],
           "targetRelease": "1.7",
@@ -5775,6 +5787,10 @@
             {
               "datetime": "2026-11-28T13:00",
               "note": "Built: StackReport reports 'X (mod): cleared, N left' once for a handler it flagged before; SculptFace's moved entries name each host's source (loose/bsa/not found); setting notifications off/normal/verbose (verbose shows 'SkyLink: <Tool>' for game-changing calls). Awaiting the Steam test."
+            },
+            {
+              "datetime": "2026-11-28T20:45",
+              "note": "Steam round (section 13): partly. SculptFace sources pass; StackReport's 'cleared' message not testable (no script pile-up). TakeScreenshot now moves the game's screenshot index past existing files (no overwrite) and KeepScreenshot waits for a finished file; the preview retries 4 times (intermittent 'An object could not be created' not seen since)."
             }
           ],
           "targetRelease": "1.7",
@@ -5783,7 +5799,7 @@
         {
           "id": "FEAT-292",
           "type": "feature",
-          "status": "in-progress",
+          "status": "complete",
           "priority": "medium",
           "title": "Clean saves with ReSaver Plus Plus (no Java) as well as ReSaver",
           "description": "ReSaver Plus Plus (Nexus 196293, github.com/Tonycubed2/ResaverPP, Apache-2.0, a C++ port of ReSaver by tonycubed2) ships resaverpp-cli.exe with --remove-unattached, --remove-undefined, --purge-script <Script> [--keep-instances], --remove-not-installed, --remove-mod, --dry-run and -o <new save>. CleanSave and CleanAndReload find either cleaner (settings path, Nexus/MO2/Vortex install folders) and use the CLI when present, ReSaver's Java library otherwise; the reply names which one ran. When only ReSaver++ is found and the CLI can't do a requested clean, say so plainly. Run as a separate program (nothing shipped); pin the options to the version tested, since it updates often.",
@@ -5803,6 +5819,10 @@
             {
               "datetime": "2026-11-28T13:00",
               "note": "Built (Saves/ResaverPlusPlus.cs): resaverpp-cli.exe found through resaverppPath, RESAVERPP_DIR, unpack folders, game folder, next to ReSaver, MO2 mods/tools and Vortex staging; options pinned to CLI v89 (source at 05dc463); safe/caution/stacks/wholeScript mapped; separate process, 5-minute timeout, always -o to a new _cleaned save, verified by exit code and its 'written and verified' line. CleanSave/CleanAndReload take cleaner (auto/resaver/resaver++); the reply names the cleaner. Awaiting the Steam test."
+            },
+            {
+              "datetime": "2026-11-28T20:45",
+              "note": "Steam round (section 15): passed."
             }
           ],
           "targetRelease": "1.7",
@@ -5852,6 +5872,10 @@
             {
               "datetime": "2026-11-28T13:00",
               "note": "Built (Voice/): ElevenLabsVoice implements IVoiceSynth (pcm_22050 converted to 16-bit mono WAV; models multilingual v2, v3, flash 2.5); per-character voices, takes and approved lines (CharacterVoices API, used by FEAT-294); auditions play at the NPC through the game's sound system (new play_voice_file/stop_voice_file, logic DLL) from the next game start after the first audition makes the stand-ins in Data\\Sound\\FX\\SkyLinkAI\\Audition, else on the PC; .lip from FaceFXWrapper + FonixData.cdf when installed; cloned voices refused; cost asked first above 400 characters or several lines. Tools ListElevenLabsVoices, SetElevenLabsVoice, SpeakLine, PlayVoiceLine, ApproveLine, VoiceLines, RemoveVoiceLine, VoiceQuota. Needs Cory's ElevenLabs key (Starter plan is enough for testing). Untested against the API and in game."
+            },
+            {
+              "datetime": "2026-11-28T20:45",
+              "note": "Steam round (section 10): failed on two points handed to FEAT-316: no real subtitle when SpeakLine/PlayVoiceLine plays in game, and played lines overlap the character's own chatter. Passed: search, cost question, approve, lip file, remove, quota, creditsUsed (added after the round started). Fixed during the round: multi-word voice search (synonyms, 'male' not inside 'female'), retries on a dropped connection. Open, seen once: the first SpeakLine reported 'played on PC speakers' but was silent. Added at Cory's request: SearchVoiceLibrary and AddLibraryVoice (ElevenLabs Voice Library, shared voices; added voices keep their library name, English first); passed, Jane added and used for the installed Test Grandmother. About 430 credits used in the round."
             }
           ],
           "targetRelease": "1.7",
@@ -5880,6 +5904,10 @@
             {
               "datetime": "2026-11-28T13:00",
               "note": "Built: WriteCharacterLine, ListCharacterLines, AuditionCharacterLine (notifications plus speech through IVoiceSynth in the character's ElevenLabs voice); ExportCharacter (dialogue: on when approved lines exist) writes a start-game-enabled dialogue quest with Hello, Idle and per-topic branches (GetIsID on every response), voice files at the verified path rule (spoken clip, or a silent WAV sized to the text) and the SEQ file. --check-records passes 77 checks. Untested in game."
+            },
+            {
+              "datetime": "2026-11-28T20:45",
+              "note": "Steam round (section 11): passed; Cory confirmed dialogue and subtitles on the installed exported copy. Not confirmed: voice, lip movement, idle line, routine on the installed copy. Fixed, not re-checked: subtitles named the template (Fianna) instead of the character (short name now cleared). The audition's voice falls back to the character's chosen voice and reports credits used."
             }
           ],
           "targetRelease": "1.7",
@@ -5908,6 +5936,10 @@
             {
               "datetime": "2026-11-28T13:00",
               "note": "Built: SetCharacterBehaviour, ListCharacterBehaviour, ClearCharacterBehaviour (stay, daily, guard, travel; places here/home/refId; hours). SkyLinkAI.esp gains 4 place keywords (0xB00) and 16 behaviour slots of six packages copied from vanilla (0xB10); places are linked refs to lasting markers; re-applied by ReapplySlots after every load (new logic actions behaviour_place, apply_behaviour, clear_behaviour, behaviour_status); exported as alias packages. Needs the rebuilt SkyLinkAI.esp. Untested in game."
+            },
+            {
+              "datetime": "2026-11-28T20:45",
+              "note": "Steam round (section 8): passed. Fixed, not re-checked: ClearCharacterBehaviour reported markersRemoved 0 when the marker was already gone; ListCharacterBehaviour names the current activity instead of a form ID; a switched-off (disabled) object is refused with a plain reason."
             }
           ],
           "targetRelease": "1.7",
@@ -5993,6 +6025,10 @@
             {
               "datetime": "2026-11-28T13:00",
               "note": "Built (Secrets/): key page on 127.0.0.1 at a random port with a 256-bit one-time token (constant-time check, exact Host header, cross-site POST refused, no-store/CSP/frame-deny), closes after one key, Close, 10 minutes or 30 bad requests; the key is checked with ElevenLabs, then stored in Windows Credential Manager (SkyLinkAI/<service>, local machine). Tools OpenApiKeyPage, ApiKeyStatus, RemoveApiKey. Checked in WSL with a stand-in store; awaiting the Windows test."
+            },
+            {
+              "datetime": "2026-11-28T20:45",
+              "note": "Steam round (section 9): passed after fixes. Fixed and re-checked: Chrome sent Origin null under Referrer-Policy no-referrer, so the page refused its own form (now same-origin; null accepted only with Sec-Fetch-Site same-origin). Fixed, not re-checked: a key ElevenLabs rejects (400/401/403/404/422) is no longer stored."
             }
           ],
           "targetRelease": "1.7",
@@ -6768,6 +6804,10 @@
             {
               "datetime": "2026-11-28T13:00",
               "note": "Built: SetHeadPart/RemoveHeadPart on a slot character rebuild its face file (Face/FaceParts.cs, NifCopier.cs): parts leaving are removed, new parts copied from their mesh (loose or BSA) with their textures and hair colour, physics bones and markers kept or added, static shapes converted, sculpt fitted; checked (NifLayout.Validate), backed up (face-backups, last 5), record and slots.json updated, head rebuilt; ReapplySlots restores the parts on older saves. New action head_part_plan. scripts/face-file-check.sh passes on the real slot faces (hair swap and back). Untested in game, SMP hair especially."
+            },
+            {
+              "datetime": "2026-11-28T20:45",
+              "note": "Steam round (section 7): failed on two bugs, both fixed and deployed, not re-checked: SetHeadPart left the previous hair's extra parts (hairline, scalp) in the face file; SMP hair (KSSMP_Veneris) on a slot character stretched through the ground. Passed: eyes, beard, restart, CharacterRequirements. Fixed and re-checked: SetHairColor on a slot character was lost on load (now written to slots.json). 'Load an older save' not run. The installed exported Test Grandmother has pre-fix SMP hair."
             }
           ],
           "targetRelease": "1.7",
@@ -6970,7 +7010,7 @@
         {
           "id": "FEAT-312",
           "type": "feature",
-          "status": "in-progress",
+          "status": "complete",
           "priority": "low",
           "title": "Ask through the client's multiple-choice tool when a reply gives options",
           "description": "Desktop 1.6 test (Cory tried Claude Desktop's survey cards): fixed-choice questions (standing, wealth, follower, marryable, home, race, finalize route) map onto a card; free-text ones (arrival, living, lost, rivalries, secrets) don't. Replies with askThePlayer and options could add: use a multiple-choice question tool if the client has one, the player can always type their own answer, ask in conversation when there are no options. The card's 'assume an answer when skipped' conflicts with never picking for the player.",
@@ -6982,6 +7022,10 @@
             {
               "datetime": "2026-11-28T13:00",
               "note": "Built: PlayerQuestions gives every fixed-choice question a header, {label, value} options and howToAsk (use the client's multiple-choice tool; never pick for the player). With MCP elicitation advertised (and clientForms not false) SpawnNpc, ExportCharacter, FamilyStory and FinalizeCharacter ask through the client's form and fall back to the questions on close, timeout or error. Awaiting the Steam test."
+            },
+            {
+              "datetime": "2026-11-28T20:45",
+              "note": "Steam round (section 2): passed. No Claude Desktop form appeared for any tool; options whose value equals the label are sent as plain strings."
             }
           ],
           "targetRelease": "1.7",
@@ -7002,6 +7046,10 @@
             {
               "datetime": "2026-11-28T13:00",
               "note": "Built: SpawnNpc takes age (young/adult/old); the template choice scores how old a candidate looks (Age40/50 complexion, elder hair, grey hair), avoids templates this player's other characters came from and varies between equals; family roles set default age and resemblance (Characters/FamilyAges.cs: twin 0.85 ... step/in-law 0); old relatives keep grey hair. Untested in game."
+            },
+            {
+              "datetime": "2026-11-28T20:45",
+              "note": "Steam round (section 5): failed. Asked for an old grandmother, SpawnNpc picked template Fianna (NorthernWomen.esp), who has a young face; elder grey was stored at #8E8A86 and drew white (hair draws at twice the stored colour). Fixed, not re-checked: age scoring reworked (strong weight for old-looking templates, penalty for young ones), elder grey now #4E4B48, the spawn reply describes the look. FamilyStory: stillToMake no longer splits the living answer on commas or lists relatives already made (fixed)."
             }
           ],
           "targetRelease": "1.7",
@@ -7574,6 +7622,44 @@
           ],
           "targetRelease": "1.6",
           "dependsOn": []
+        },
+        {
+          "id": "FEAT-316",
+          "type": "feature",
+          "status": "in-progress",
+          "priority": "medium",
+          "title": "Live dialogue for made characters: approved lines become real topics in SkyLinkAI.esp",
+          "description": "SkyLinkAI.esp carries a pool of 16 dialogue slots (0xB90-0xD0D: topics, INFO records and voice paths). Approving a greeting, topic or idle line for a made character fills a slot, writes the voice file to its path, and (because INFO text is read from the plugin on demand) the text shows at once; voice after the next restart. AuditionCharacterLine plays a line through the game's own Say, so it gets a real subtitle and holds the character's chatter (bugs 16, 17 from the Steam round). Risks: SkyLink writes into the installed SkyLinkAI.esp while the game runs (file lock), mod managers may notice the change (Vortex hardlink, staging).",
+          "history": [
+            {
+              "datetime": "2026-11-28T20:45",
+              "note": "Cory: 'can we just build feat-316' (2026-11-28). Built and merged (feature/316-live-dialogue); esp rebuilt (329,873 bytes) with SkyLinkAI.seq, existing records unchanged; deployed to Steam. Not tested in game: Cory stopped before it. First item for the next session, on Test Father or Test Son (one restart)."
+            }
+          ],
+          "targetRelease": "1.7",
+          "dependsOn": [
+            "FEAT-293",
+            "FEAT-294"
+          ]
+        },
+        {
+          "id": "FEAT-317",
+          "type": "feature",
+          "status": "planned",
+          "priority": "low",
+          "title": "Re-voice a character's default dialogue with its ElevenLabs voice",
+          "description": "Every line the game already gives a character's voice type (greetings, combat, follower lines) spoken in the character's chosen ElevenLabs voice, and new dialogue using it too, as Cory described: 'any dialog already associated with the NPC would be overridden by the new voice'. Needs a voice type of its own per character and generated files for each line it says.",
+          "history": [
+            {
+              "datetime": "2026-11-28T20:45",
+              "note": "Asked in the Steam round. Estimate 20-40 human hours; Claude 3-5 h, 1.5-2.5M tokens, plus about 30-53k ElevenLabs credits per character. Cory agreed it goes to 1.8."
+            }
+          ],
+          "targetRelease": "1.8",
+          "dependsOn": [
+            "FEAT-293",
+            "FEAT-316"
+          ]
         }
       ]
     },
@@ -7598,6 +7684,10 @@
             {
               "datetime": "2026-11-28T13:00",
               "note": "Built: scripts/model-bench/ (25 tasks, bench.py snapshot/run/report, drivers for Ollama, Claude Code -p, Gemini CLI -p, Antigravity agy -p and manual; choice mode against stub_server.py with the game closed; live mode needs --live-ok). Self-test passes with a fake Ollama. First real runs pending."
+            },
+            {
+              "datetime": "2026-11-28T20:45",
+              "note": "Model bench: no --yolo; Gemini's built-in tools excluded; --agy-skip-permissions opt-in."
             }
           ],
           "targetRelease": "1.7",
@@ -7606,7 +7696,7 @@
         {
           "id": "FEAT-298",
           "type": "feature",
-          "status": "in-progress",
+          "status": "complete",
           "priority": "medium",
           "title": "Token care: warn before large replies and suggest ways to save tokens",
           "description": "SkyLink estimates the size of a reply before sending it (inventory pages, long crash reports, full tool lists) and, when it would be large, says how big and offers a smaller version (count-only page, filter, summary) or asks whether to continue. A tool reports what SkyLink cost the current conversation (tool schemas plus replies) and recommends tricks: page=0 counts, filters, showImage=false, fewer tools. Also: a smaller tool set for models that struggle with 183 tools (the schemas alone are about 32,000 tokens).",
@@ -7618,6 +7708,10 @@
             {
               "datetime": "2026-11-28T13:00",
               "note": "Built: a call-tool filter counts every reply (text and pictures) per tool; over ~4k tokens one note per tool offers smaller forms from the tool's own parameters; over 20k (replyTokenLimit / SKYLINK_REPLY_TOKEN_LIMIT, 0 = never) the reply is held and GetHeldReply hands it over whole or in parts. GetTokenUse reports schema, reply and picture tokens and tips. Tool sets: SKYLINK_TOOLS, setting toolSet or launcher --tools (full default; core = 50 tools, ~9.3k tokens against ~45k for all 222; groups, single tools, -name). Replies no longer escape apostrophes. Awaiting the Steam test."
+            },
+            {
+              "datetime": "2026-11-28T20:45",
+              "note": "Steam round (section 1): passed. toolSet core gives 50 tools (section 17). A hidden tool's message is not observable: Claude Desktop refuses the call before it reaches SkyLink."
             }
           ],
           "targetRelease": "1.7",
@@ -7626,7 +7720,7 @@
         {
           "id": "FEAT-299",
           "type": "feature",
-          "status": "in-progress",
+          "status": "complete",
           "priority": "medium",
           "title": "Setup command: connect an AI client to SkyLink",
           "description": "dotnet SkyLinkLauncher.dll --setup finds the installed clients (Claude Desktop, Gemini CLI, Antigravity CLI and others with a known config file), shows exactly what it will add, asks, backs the file up and writes the SkyLink entry (the MO2 mod folder path when MO2 is used). Also --check and --remove. Never touches another entry.",
@@ -7638,6 +7732,10 @@
             {
               "datetime": "2026-11-28T13:00",
               "note": "Built (SkyLinkLauncher/Setup.cs): --setup, --check, --remove, --dry-run, --client, --yes for Claude Desktop (and its Store config), Gemini CLI, Antigravity, Cursor, Windsurf, LM Studio, VS Code, Codex (TOML); Claude Code gets the claude mcp add command. Shows the entry, asks, backs up; keeps other entries, formatting, BOM and key order; a file with comments is left alone. Warns when run through MO2's virtual folder. --check ran read-only against the real configs. Awaiting the Steam test."
+            },
+            {
+              "datetime": "2026-11-28T20:45",
+              "note": "Steam round (section 17): --setup --dry-run, --check and --remove --dry-run pass. Fixed afterwards: an entry differing only in letter case is 'already set up' (was reported as a change)."
             }
           ],
           "targetRelease": "1.7",
@@ -7669,7 +7767,7 @@
         {
           "id": "BUG-150",
           "type": "bug",
-          "status": "in-progress",
+          "status": "complete",
           "priority": "medium",
           "title": "A client at a different elevation than Skyrim gets 'plugin isn't answering' instead of the real cause",
           "description": "demongoat on Nexus (2026-11-21): 'never mind I needed to elevate the chatgpt client'. When Skyrim (or SKSE, or the mod manager that starts it) runs as administrator, the pipe it creates (PipeServer.cpp, CreateNamedPipeA with no security attributes) carries a high-integrity label, so a normal client is refused. PipeClient.TryConnectAsync catches the UnauthorizedAccessException with every other exception and returns false, so DescribeConnectFailure says the plugin isn't answering. Proposed: catch UnauthorizedAccessException separately and say Skyrim is running as administrator and this client isn't; run both normally (recommended) or both as administrator. CheckConnection reports the same. Not proposed: lowering the pipe's integrity label, which would let any non-elevated program drive an elevated game. Server-only change.",
@@ -7681,6 +7779,10 @@
             {
               "datetime": "2026-11-28T13:00",
               "note": "Built (feature/BUG-150-token-care): UnauthorizedAccessException caught on its own; DescribeConnectFailure says which side runs as administrator (checks this process's elevation) and to run both normally or both as admin; CheckConnection adds elevationMismatch/clientElevated; WaitForSkyrim stops at once. Pipe security unchanged. Awaiting the Steam test."
+            },
+            {
+              "datetime": "2026-11-28T20:45",
+              "note": "Steam round: passed. Game elevated, Claude Desktop normal: CheckConnection returned connected false, elevationMismatch true, clientElevated false and the plain-words message. Desktop elevated and game normal connects; both elevated connects. Fixed during the round: CheckConnection didn't report elevationMismatch when connected."
             }
           ],
           "targetRelease": "1.7",
@@ -7689,7 +7791,7 @@
         {
           "id": "BUG-151",
           "type": "bug",
-          "status": "in-progress",
+          "status": "complete",
           "priority": "medium",
           "title": "Teleport('whiterun') refused: city names pointed at missing cells",
           "description": "Most known teleport names pointed at cells that don't exist (solitude, windhelm, dawnstar, skyhaventemple01...); the walled cities are worldspaces with no named cells and the Tamriel cell 'Whiterun' isn't found by LookupByEditorID. Fix: known names go to map markers by form ID (holds, palaces and towns added); the plugin resolves ref: -> editor ID (cell, reference, location's marker) -> exact map-marker name -> cell editor ID any case -> unique partial marker name, listing several matches. Still one MoveTo per call.",
@@ -7697,6 +7799,10 @@
             {
               "datetime": "2026-11-28T13:00",
               "note": "Seen in the 1.6 tests; built with the 1.7 work. Awaiting the Steam test."
+            },
+            {
+              "datetime": "2026-11-28T20:45",
+              "note": "Steam round (section 3): passed."
             }
           ],
           "targetRelease": "1.7",
@@ -7705,7 +7811,7 @@
         {
           "id": "BUG-152",
           "type": "bug",
-          "status": "in-progress",
+          "status": "complete",
           "priority": "medium",
           "title": "GetFollowers drops followers in other cells",
           "description": "GetFollowers only saw loaded followers. Now found by the teammate flag, CurrentFollowerFaction rank >= 0 and DialogueFollower's Follower/Animal aliases, across the process lists and every actor in memory (includeUnloaded, default true); each entry has followerBy, loaded, cell, worldspace, location, and a distance in the player's cell or worldspace.",
@@ -7713,6 +7819,10 @@
             {
               "datetime": "2026-11-28T13:00",
               "note": "Seen in the 1.6 tests; built with the 1.7 work. Awaiting the Steam test."
+            },
+            {
+              "datetime": "2026-11-28T20:45",
+              "note": "Steam round (section 4): passed after a fix: GetFollowers crashed (access violation) after a load; it now reads only the teammate flag across all forms and touches level, combat and health only on loaded actors. Teleport looks for followers up to 3 more times (followersLeftBehind listed present followers and missed others)."
             }
           ],
           "targetRelease": "1.7",
@@ -7729,6 +7839,42 @@
             {
               "datetime": "2026-11-28T13:00",
               "note": "Seen in the 1.6 tests; built with the 1.7 work. Awaiting the Steam test."
+            },
+            {
+              "datetime": "2026-11-28T20:45",
+              "note": "Steam round (section 6): not tested; no race and sex near 25 slots, parked at Cory's choice."
+            }
+          ],
+          "targetRelease": "1.7",
+          "dependsOn": []
+        },
+        {
+          "id": "BUG-153",
+          "type": "bug",
+          "status": "in-progress",
+          "priority": "medium",
+          "title": "Slot characters made followers lose follower status after a load",
+          "description": "Steam round bug 18: Test Father and Test Son were spawned with follower: true; after a load they sat at PotentialFollowerFaction rank -2 and FinalizeCharacter reported follower: false. Cause: giving a home ran the spawn's 'stay put' step, which clears factions. Separately, Test Father lost isPlayerTeammate between 16:23 and 17:08 with no tool call that explains it.",
+          "history": [
+            {
+              "datetime": "2026-11-28T20:45",
+              "note": "Fixed: StayHere (packages only) for SetHome and staying put; factions are cleared only at spawn. Test Son re-made a follower with MakeFollower held across a save and load. Not re-checked with a new follower given a home. Test Father's lost teammate flag still unexplained."
+            }
+          ],
+          "targetRelease": "1.7",
+          "dependsOn": []
+        },
+        {
+          "id": "BUG-154",
+          "type": "bug",
+          "status": "open",
+          "priority": "low",
+          "title": "Player stuck bleeding out at full health (seen once)",
+          "description": "Steam round bug 25: in Lakeview Manor the player stayed in bleed-out at full health, alongside about 475 player hit events from form 000E41F0. Not reproduced by MakeFollower; cause unknown.",
+          "history": [
+            {
+              "datetime": "2026-11-28T20:45",
+              "note": "Logged; watch for it in the next round."
             }
           ],
           "targetRelease": "1.7",
