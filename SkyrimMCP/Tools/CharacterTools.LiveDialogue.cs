@@ -8,7 +8,7 @@ namespace SkyrimMCP.Tools;
 /// <summary>
 /// FEAT-316: keeps a made character's live dialogue in step with their approved lines (see <see cref="LiveDialogue"/>). Called when a
 /// line is approved, changed or removed. A character gets one of the 16 dialogue slots the first time it has approved lines and keeps
-/// it until removed (RemoveSpawnedNpc); its first two greetings, four topics and two idle lines are live.
+/// it until removed (RemoveSpawnedNpc); its first greeting, four topics and first idle line are live (BUG-155).
 /// </summary>
 public partial class CharacterTools
 {
@@ -30,7 +30,10 @@ public partial class CharacterTools
         // The lines that fit: the first of each kind, each short enough for its 511-character field.
         var live = new List<LiveLine>();
         var notLive = new List<object>();
-        foreach (var (kind, max) in new[] { ("greeting", LiveDialogue.Greetings), ("topic", LiveDialogue.Topics), ("idle", LiveDialogue.Idles) })
+        // BUG-155 (Steam test 2026-11-29, measured): a greeting or idle line said in the world (Say, the game's own idle chatter) plays
+        // the sound file of the slot's second response in the shared SkyLinkHello/SkyLinkIdle topic, with the first one's subtitle.
+        // So one of each is live, and its clip is written over both of the slot's files (below).
+        foreach (var (kind, max) in new[] { ("greeting", 1), ("topic", LiveDialogue.Topics), ("idle", 1) })
         {
             var n = 0;
             foreach (var l in approved.Where(l => l["kind"]?.ToString() == kind))
@@ -98,8 +101,15 @@ public partial class CharacterTools
                 byte[]? lip = null;
                 if (wav != null) { spoken++; lip = await LiveSay.LipFor(DialogueStore.ClipFolder(slot), wav, l.Text); }
                 else wav = Voice.WavPcm.Silence(DialogueVoice.SecondsFor(l.Text));
-                var rel = LiveDialogue.VoiceRel(voiceType, l.Topic, l.Info);
-                if (LiveDialogue.WriteVoice(rel, wav, lip) is string note) { if (note.Contains("next game start")) nextStart = true; else voiceNote = note; }
+                var infos = l.Kind switch
+                {
+                    "greeting" => new[] { l.Info, LiveDialogue.GreetingInfo(talkSlot, 1) },
+                    "idle" => new[] { l.Info, LiveDialogue.IdleInfo(talkSlot, 1) },
+                    _ => new[] { l.Info },
+                };
+                foreach (var info in infos)
+                    if (LiveDialogue.WriteVoice(LiveDialogue.VoiceRel(voiceType, l.Topic, info), wav, lip) is string note)
+                    { if (note.Contains("next game start")) nextStart = true; else voiceNote = note; }
             }
             if (nextStart) voiceNote ??= "New voice files were made: the lines are heard (and lips move) from the next game start" + (textNote == null ? "; the words show at once." : ".");
             if (standInProblem != null) voiceNote = (voiceNote + " Lip files: " + standInProblem).Trim();
