@@ -5908,6 +5908,10 @@
             {
               "datetime": "2026-11-28T20:45",
               "note": "Steam round (section 11): passed; Cory confirmed dialogue and subtitles on the installed exported copy. Not confirmed: voice, lip movement, idle line, routine on the installed copy. Fixed, not re-checked: subtitles named the template (Fianna) instead of the character (short name now cleared). The audition's voice falls back to the character's chosen voice and reports credits used."
+            },
+            {
+              "datetime": "2026-11-29T18:35",
+              "note": "Day 2: the installed exported Test Grandmother's idle line is heard. Waiting: her voice (Jane), lips and routine, Cory's look."
             }
           ],
           "targetRelease": "1.7",
@@ -6013,7 +6017,7 @@
         {
           "id": "INFRA-026",
           "type": "infrastructure",
-          "status": "in-progress",
+          "status": "complete",
           "priority": "medium",
           "title": "Local page for API keys (Windows credential store)",
           "description": "For services that need the player's own key (ElevenLabs in FEAT-293; the in-game AI in 2.0): SkyLink opens a page on the player's own machine (127.0.0.1, one-time token in the address, closes after use) with a key field per service. The key goes to the Windows credential store, encrypted, never to settings.json, a mod folder, logs or an AI chat. A tool reports only whether a key is set, and which service; tools never return a key. MCP clients sign in themselves and need no key here.",
@@ -6033,6 +6037,10 @@
             {
               "datetime": "2026-11-28T20:45",
               "note": "Steam round (section 9): passed after fixes. Fixed and re-checked: Chrome sent Origin null under Referrer-Policy no-referrer, so the page refused its own form (now same-origin; null accepted only with Sec-Fetch-Site same-origin). Fixed, not re-checked: a key ElevenLabs rejects (400/401/403/404/422) is no longer stored."
+            },
+            {
+              "datetime": "2026-11-29T18:35",
+              "note": "Day 2: a fake key is refused and the stored key kept (bug 14 passed)."
             }
           ],
           "targetRelease": "1.7",
@@ -6812,6 +6820,10 @@
             {
               "datetime": "2026-11-28T20:45",
               "note": "Steam round (section 7): failed on two bugs, both fixed and deployed, not re-checked: SetHeadPart left the previous hair's extra parts (hairline, scalp) in the face file; SMP hair (KSSMP_Veneris) on a slot character stretched through the ground. Passed: eyes, beard, restart, CharacterRequirements. Fixed and re-checked: SetHairColor on a slot character was lost on load (now written to slots.json). 'Load an older save' not run. The installed exported Test Grandmother has pre-fix SMP hair."
+            },
+            {
+              "datetime": "2026-11-29T18:35",
+              "note": "Day 2: SMP hair (bug 13) passed: KSSMP Angelic on a fresh woman 'hangs and moves right'. Bug 12 needed three builds: the plan kept a hairline the record lists on its own (Skyrim.esm hairlines are Misc parts flagged extra), and a repair didn't clean the record. Now an extra part no remaining part brings leaves the face file, the record and slots.json; confirmed on the file by the dev and the Tester. Waiting: Cory's look, and loading an older save (End5) for the clean list."
             }
           ],
           "targetRelease": "1.7",
@@ -7646,6 +7658,10 @@
             {
               "datetime": "2026-11-29T17:10",
               "note": "Steam round day 2 (Test Father, Test Son): topic line passed before the restart (text and subtitle at once, silent as designed) and after it (spoken, lips, subtitles, George and Daniel). Failed: idle lines play with subtitle and lips but no audio on both men, also when auditioned (Say); wav files valid. Greeting not observed. Found: once the game reads a live line (greetings and idle lines nearby too) it keeps SkyLinkAI.esp open (Restart Manager: Skyrim), so writes fail while it runs near them. Fixed and deployed: a live line is auditioned through its own topic (no write); words the game keeps out are kept in slots.json and written every 15 s while waiting, by RestartGame between quit and launch, and at server start. Next: find why idle lines are silent (out-of-menu Say of a topic, a line without its .lip, the greeting) and judge bug 17."
+            },
+            {
+              "datetime": "2026-11-29T18:35",
+              "note": "Day 2 evening: BUG-155 fixed (one greeting and one idle line live; topics four). Measured: topic, greeting and idle lines all sound by audition; speaker name and no chatter over the line pass. Still untested: words waiting for the game to let go of SkyLinkAI.esp, written by RestartGame (needs a new line and a restart)."
             }
           ],
           "targetRelease": "1.7",
@@ -7875,6 +7891,10 @@
             {
               "datetime": "2026-11-29T17:10",
               "note": "Day 2: Test Father had lost isPlayerTeammate but was still in Nether's Follower Framework slot 2 and in Convenient Horses' follower alias (Follower01, with a horse), so he ran CHFollowerGoToHorsePackage01 forever: left the house, couldn't be targeted, only saluted. Cleared by removing him from the NFF slot. A recruited slot character who loses the teammate flag ends up like this; the flag loss itself is still unexplained. Bug 18's fix not re-checked (the new relative isn't a follower)."
+            },
+            {
+              "datetime": "2026-11-29T18:35",
+              "note": "Day 2 evening: CurrentFollowerFaction (0005C84E) went missing in a running session ('not found' at 17:14:23, SpawnNpc 'follower factions weren't found', SearchForms access violation, then a crash loading a save in faction data). Not reproduced after a fresh start. SkyLink writes no follower faction in that window (SetHome at 17:14:11 changes packages and location only; both men had lost the teammate flag across the 17:09/17:11 reloads after hug bleed-outs). Lead: the hug mod with AlternateDeathMod. Also: Test Son follows with no teammate flag and faction rank -2 (Nether's Follower Framework's own system, likely)."
             }
           ],
           "targetRelease": "1.7",
@@ -7903,7 +7923,7 @@
         {
           "id": "BUG-155",
           "type": "bug",
-          "status": "open",
+          "status": "fixed",
           "priority": "high",
           "title": "Live idle lines play with subtitle and lips but no audio",
           "description": "Steam round day 2: Test Son's and Test Father's idle lines (SkyLinkIdle, subtype IDLE) showed subtitles and moved the lips with no sound, also when said with AuditionCharacterLine (Say). Their topic replies, heard in the dialogue menu, are spoken. The wav files are PCM 22050 Hz mono 16-bit with sound in them, under the right voice type folders; the records match the topic's apart from the Random flag. Leads: lines said out in the world (not in the menu) are silent (test Say on a topic line); the known loose .wav + .lip bug (test a line without its .lip, or .fuz, which needs xWMA audio); the greeting not yet observed.",
@@ -7911,6 +7931,10 @@
             {
               "datetime": "2026-11-29T17:10",
               "note": "Logged. Blocks FEAT-316's idle lines and the in-game audition (bug 16/17)."
+            },
+            {
+              "datetime": "2026-11-29T18:35",
+              "note": "Cause found with the Tester's per-process audio meter (Cory away, volume categories muted except voice): topic lines by Say sounded, greetings and idle lines by Say were flat. Copying each man's real clip over his second-slot stand-in (the shared SkyLinkHello/SkyLinkIdle topics hold two responses per slot) made all four sound: the game plays the slot's second response's file for a greeting or idle said in the world. Fixed (server): one greeting and one idle line live per character, its clip written over both of the slot's files."
             }
           ],
           "targetRelease": "1.7",
@@ -7929,6 +7953,10 @@
             {
               "datetime": "2026-11-29T17:10",
               "note": "Logged from the Steam round."
+            },
+            {
+              "datetime": "2026-11-29T18:35",
+              "note": "Also: placeatme via ExecuteConsoleCommand gives no refId; SpawnNpc dressed a test woman in a hat that hid the hair under test (an outfit choice for hair tests)."
             }
           ],
           "targetRelease": "1.8",
@@ -7952,6 +7980,22 @@
             "FEAT-295",
             "FEAT-318"
           ]
+        },
+        {
+          "id": "FEAT-320",
+          "type": "feature",
+          "status": "planned",
+          "priority": "low",
+          "title": "GetFollowers: find Nether's Follower Framework followers",
+          "description": "Steam round day 2: Test Son followed the player with no teammate flag and CurrentFollowerFaction rank -2, so GetFollowers left him out. NFF keeps followers in its own quest aliases; read those too.",
+          "history": [
+            {
+              "datetime": "2026-11-29T18:35",
+              "note": "Logged from the Steam round."
+            }
+          ],
+          "targetRelease": "1.8",
+          "dependsOn": []
         }
       ]
     }
