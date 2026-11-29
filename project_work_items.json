@@ -7867,14 +7867,18 @@
         {
           "id": "BUG-154",
           "type": "bug",
-          "status": "open",
+          "status": "closed-external",
           "priority": "low",
-          "title": "Player stuck bleeding out at full health (seen once)",
+          "title": "Player stuck bleeding out at full health after a hug (outside SkyLink)",
           "description": "Steam round bug 25: in Lakeview Manor the player stayed in bleed-out at full health, alongside about 475 player hit events from form 000E41F0. Not reproduced by MakeFollower; cause unknown.",
           "history": [
             {
               "datetime": "2026-11-28T20:45",
               "note": "Logged; watch for it in the next round."
+            },
+            {
+              "datetime": "2026-11-29T15:20",
+              "note": "Reproduced 2026-11-29 and traced: each time the player had just hugged an NPC through a hug interaction mod; AlternateDeathMod.esp's 'Healing Visuals Spell' (FE433737) then hit everything nearby, followed by a burst of hits from 000E41F0, leaving the player in bleed-out at full health. No SkyLink request in the run-up. Cory: it also happens when hugging Lucien (a follower mod's NPC, not a SkyLink character), so the cause is the hug mod with AlternateDeathMod. Closed as outside SkyLink; a reload clears it."
             }
           ],
           "targetRelease": "1.7",
