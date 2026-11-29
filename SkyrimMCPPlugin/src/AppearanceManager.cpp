@@ -808,25 +808,24 @@ namespace SkyrimMCP::AppearanceManager {
                 return {{"error", "Changing the face part isn't supported: it carries the face shape and would distort the head"}};
             auto* oldPart = newType == RE::BGSHeadPart::HeadPartType::kMisc ? nullptr : npc->GetCurrentHeadPartByType(newType);
             if (oldPart == newPart || std::find(parts.begin(), parts.end(), newPart) != parts.end()) result["unchanged"] = true;
-            else {
-                if (oldPart) std::replace(after.begin(), after.end(), oldPart, newPart);
-                else after.push_back(newPart);
-                // Steam test 2026-11-29 (bug 12): a record can list the old hair's hairline as a part of its own (Test Grandfather:
-                // HairLineMaleElder4). ChangeHeadPart takes it off when the new part brings an extra part of that type, or when it was
-                // the old part's extra; the plan must too, or the face file keeps the old hairline and slots.json puts it back on load.
-                json alsoReplaced = json::array();
-                for (auto it2 = after.begin(); it2 != after.end();) {
-                    auto* p = *it2;
-                    bool goes = false;
-                    if (p != newPart && p->type.get() != RE::BGSHeadPart::HeadPartType::kMisc) {
-                        for (auto* e : newPart->extraParts) if (e && e->type.get() == p->type.get()) goes = true;
-                        if (oldPart) for (auto* e : oldPart->extraParts) if (e == p) goes = true;
-                    }
-                    if (goes) { alsoReplaced.push_back(PartDetail(p, false, 0)); it2 = after.erase(it2); }
-                    else ++it2;
+            else if (oldPart) std::replace(after.begin(), after.end(), oldPart, newPart);
+            else after.push_back(newPart);
+            // Steam test 2026-11-29 (bug 12): a record can list the old hair's hairline as a part of its own (Test Grandfather:
+            // HairLineMaleElder4). ChangeHeadPart takes it off when the new part brings an extra part of that type, or when it was
+            // the old part's extra; the plan must too, or the face file keeps the old hairline and slots.json puts it back on load.
+            // Also when the part is already worn (a repair): a record an older build left with the old hairline is cleaned up.
+            json alsoReplaced = json::array();
+            for (auto it2 = after.begin(); it2 != after.end();) {
+                auto* p = *it2;
+                bool goes = false;
+                if (p != newPart && p->type.get() != RE::BGSHeadPart::HeadPartType::kMisc) {
+                    for (auto* e : newPart->extraParts) if (e && e->type.get() == p->type.get()) goes = true;
+                    if (oldPart && oldPart != newPart) for (auto* e : oldPart->extraParts) if (e == p) goes = true;
                 }
-                if (!alsoReplaced.empty()) result["alsoReplaces"] = alsoReplaced;
+                if (goes) { alsoReplaced.push_back(PartDetail(p, false, 0)); it2 = after.erase(it2); }
+                else ++it2;
             }
+            if (!alsoReplaced.empty()) result["alsoReplaces"] = alsoReplaced;
             result["part"] = PartDetail(newPart, false, 0);
             result["replaces"] = oldPart && oldPart != newPart ? PartDetail(oldPart, false, 0) : json(nullptr);
             auto choices = HeadPartChoices(npc, static_cast<int>(std::to_underlying(newType)), "editorId");
