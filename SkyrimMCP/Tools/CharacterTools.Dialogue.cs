@@ -120,7 +120,7 @@ public partial class CharacterTools
                     note = "Live in the game: greetings, the dialogue menu's topics and idle lines. The first time needs SkyLink AI 1.7.1's SkyLinkAI.esp " +
                            "(and Seq\\SkyLinkAI.seq) and a game restart; new voice files are heard from the next start.",
                 }
-                : (object)"None yet: approved lines become live dialogue (up to 2 greetings, 4 topics and 2 idle lines).",
+                : (object)"None yet: approved lines become live dialogue (one greeting, up to 4 topics and one idle line; an export carries them all).",
             speech = ready ? $"ready{((entry?["ttsVoice"]?.ToString() ?? Voice.CharacterVoices.VoiceOf(refId)) is string v ? $" (voice {v})" : ": choose a voice with SetElevenLabsVoice, or give ttsVoice in AuditionCharacterLine")}" : why,
             note = lines.Count == 0 ? "No lines yet: WriteCharacterLine adds them." : "Approved lines go into ExportCharacter's mod as the character's own dialogue.",
         };
