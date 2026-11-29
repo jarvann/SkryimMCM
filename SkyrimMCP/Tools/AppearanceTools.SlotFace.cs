@@ -104,6 +104,15 @@ public partial class AppearanceTools
             }
             catch (McpException ex) { return new { error = $"The head part couldn't be changed on {name}: {ex.Message}. The face file wasn't touched." }; }
         }
+        else
+        {
+            // Bug 12 (Steam test 2026-11-29): a repair of a record an older build left with the old hair's hairline listed on its own
+            // takes that hairline off the record too (a real change does it through ChangeHeadPart).
+            foreach (var gone in (plan?["alsoReplaces"] as JsonArray ?? []).OfType<JsonObject>())
+                if (gone["formId"]?.ToString() is string goneId)
+                    try { await _pipe.SendRequestAsync("remove_head_part", new JsonObject { ["refId"] = refId, ["part"] = goneId, ["refresh"] = false }); }
+                    catch (McpException ex) { return new { error = $"{gone["editorId"]} couldn't be taken off {name}'s record: {ex.Message}. The face file wasn't touched." }; }
+        }
 
         var known = SlotRegistry.KnownToTheGame(objectId);
         if (SlotRegistry.WriteFaceMesh(objectId, outcome.Bytes, out var backup) is string writeProblem)
