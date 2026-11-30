@@ -6804,7 +6804,7 @@
         {
           "id": "FEAT-310",
           "type": "feature",
-          "status": "in-progress",
+          "status": "complete",
           "priority": "medium",
           "title": "Change a slot character's hair and head parts (rebuild its face file)",
           "description": "Steam, 2026-11-24: SetHeadPart on Test Aunt (a slot character) was refused, rightly: the face file holds the head parts, so a changed record breaks the face after a restart. SkyLink owns a slot's face file, so it can change the part and rebuild the file (swap the hair shapes in the NIF from the new part's mesh, keep the tint), then refresh. Until then: wigs, or remake the character.",
@@ -6824,6 +6824,10 @@
             {
               "datetime": "2026-11-29T18:35",
               "note": "Day 2: SMP hair (bug 13) passed: KSSMP Angelic on a fresh woman 'hangs and moves right'. Bug 12 needed three builds: the plan kept a hairline the record lists on its own (Skyrim.esm hairlines are Misc parts flagged extra), and a repair didn't clean the record. Now an extra part no remaining part brings leaves the face file, the record and slots.json; confirmed on the file by the dev and the Tester. Waiting: Cory's look, and loading an older save (End5) for the clean list."
+            },
+            {
+              "datetime": "2026-11-29T20:05",
+              "note": "Cory by eye after loading End5: Test Grandfather 'Clean, one hairstyle'; the older-save path restores a clean record. Bug 12 passed."
             }
           ],
           "targetRelease": "1.7",
@@ -7662,6 +7666,10 @@
             {
               "datetime": "2026-11-29T18:35",
               "note": "Day 2 evening: BUG-155 fixed (one greeting and one idle line live; topics four). Measured: topic, greeting and idle lines all sound by audition; speaker name and no chatter over the line pass. Still untested: words waiting for the game to let go of SkyLinkAI.esp, written by RestartGame (needs a new line and a restart)."
+            },
+            {
+              "datetime": "2026-11-29T20:05",
+              "note": "Cory, 2026-11-29: 1.7 ships live topic lines only (proven: voice, lips, subtitles, speaker name, no chatter over them). Greetings and idle lines become live in 1.7.1 (BUG-155)."
             }
           ],
           "targetRelease": "1.7",
@@ -7923,7 +7931,7 @@
         {
           "id": "BUG-155",
           "type": "bug",
-          "status": "fixed",
+          "status": "open",
           "priority": "high",
           "title": "Live idle lines play with subtitle and lips but no audio",
           "description": "Steam round day 2: Test Son's and Test Father's idle lines (SkyLinkIdle, subtype IDLE) showed subtitles and moved the lips with no sound, also when said with AuditionCharacterLine (Say). Their topic replies, heard in the dialogue menu, are spoken. The wav files are PCM 22050 Hz mono 16-bit with sound in them, under the right voice type folders; the records match the topic's apart from the Random flag. Leads: lines said out in the world (not in the menu) are silent (test Say on a topic line); the known loose .wav + .lip bug (test a line without its .lip, or .fuz, which needs xWMA audio); the greeting not yet observed.",
@@ -7935,9 +7943,13 @@
             {
               "datetime": "2026-11-29T18:35",
               "note": "Cause found with the Tester's per-process audio meter (Cory away, volume categories muted except voice): topic lines by Say sounded, greetings and idle lines by Say were flat. Copying each man's real clip over his second-slot stand-in (the shared SkyLinkHello/SkyLinkIdle topics hold two responses per slot) made all four sound: the game plays the slot's second response's file for a greeting or idle said in the world. Fixed (server): one greeting and one idle line live per character, its clip written over both of the slot's files."
+            },
+            {
+              "datetime": "2026-11-29T20:05",
+              "note": "Correction: the 18:21 'fix' rested on a false meter reading (the bursts were other voices); Cory by ear: Test Son's idle still silent. Settled facts: topic lines (a topic each) are heard in the menu and by Say; an export's greeting and idle (a topic each, own quest) are heard; live greetings and idle lines from the shared SkyLinkHello/SkyLinkIdle topics (32 responses, faction-rank conditions) are silent in the world; quest settings and SEQ are the same as the export's. Cory: ship topics only. 1.7: greetings and idle lines aren't live (kept and exported); existing plans are cleaned at server start. 1.7.1: rebuild them the export's way (a quest with its own greeting and idle topic per dialogue slot)."
             }
           ],
-          "targetRelease": "1.7",
+          "targetRelease": "1.7.1",
           "dependsOn": [
             "FEAT-316"
           ]
