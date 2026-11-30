@@ -99,19 +99,18 @@ public static class LiveSay
 
     /// <summary>
     /// The live topic (form ID) that says this line as it stands, or null: the line is live, its words in the plugin are these, its voice
-    /// file is known to the game, and the topic can only pick this response (one greeting or idle line live, or a player topic).
+    /// file is known to the game, and it is a player topic (a topic of its own: BUG-155).
     /// </summary>
     private static string? OwnTopic(JsonObject talk, int slot, JsonObject? line, string voiceType, string auditionTopic, string plugin, string text)
     {
         var id = line?["id"]?.ToString();
-        if (id == null || talk["live"] is not JsonArray live || talk["plan"] is not JsonObject plan) return null;
+        if (id == null || talk["live"] is not JsonArray live) return null;
         var entry = live.OfType<JsonObject>().FirstOrDefault(l => l["line"]?.ToString() == id);
         if (entry == null || !uint.TryParse(entry["info"]?.ToString(), System.Globalization.NumberStyles.HexNumber, null, out var info)) return null;
         var kind = entry["kind"]?.ToString();
         (uint Dial, string EditorId)? own = kind switch
         {
-            "greeting" when plan["greetings"]?.GetValue<int>() == 1 => (LiveDialogue.HelloTopic, LiveDialogue.HelloEditorId),
-            "idle" when plan["idles"]?.GetValue<int>() == 1 => (LiveDialogue.IdleTopic, LiveDialogue.IdleEditorId),
+            // Not the shared greeting and idle topics: said in the world, they're silent (BUG-155); those lines use the audition topic.
             "topic" => Enumerable.Range(0, LiveDialogue.Topics).Where(j => LiveDialogue.TopicInfo(slot, j) == info)
                            .Select(j => ((uint, string)?)(LiveDialogue.TopicDial(slot, j), LiveDialogue.TopicEditorId(slot, j))).FirstOrDefault(),
             _ => null,

@@ -8,7 +8,7 @@ namespace SkyrimMCP.Tools;
 /// <summary>
 /// FEAT-316: keeps a made character's live dialogue in step with their approved lines (see <see cref="LiveDialogue"/>). Called when a
 /// line is approved, changed or removed. A character gets one of the 16 dialogue slots the first time it has approved lines and keeps
-/// it until removed (RemoveSpawnedNpc); its first greeting, four topics and first idle line are live (BUG-155).
+/// it until removed (RemoveSpawnedNpc); its first four topics are live; greetings and idle lines wait for 1.7.1 (BUG-155).
 /// </summary>
 public partial class CharacterTools
 {
@@ -30,10 +30,11 @@ public partial class CharacterTools
         // The lines that fit: the first of each kind, each short enough for its 511-character field.
         var live = new List<LiveLine>();
         var notLive = new List<object>();
-        // BUG-155 (Steam test 2026-11-29, measured): a greeting or idle line said in the world (Say, the game's own idle chatter) plays
-        // the sound file of the slot's second response in the shared SkyLinkHello/SkyLinkIdle topic, with the first one's subtitle.
-        // So one of each is live, and its clip is written over both of the slot's files (below).
-        foreach (var (kind, max) in new[] { ("greeting", 1), ("topic", LiveDialogue.Topics), ("idle", 1) })
+        // BUG-155 (Steam test 2026-11-29): greetings and idle lines from the shared SkyLinkHello/SkyLinkIdle topics show their subtitle
+        // and move the lips but make no sound when said in the world (Say, idle chatter); topic lines (a topic each) and an export's
+        // lines (a topic each, in its own quest) are heard. Cory, 2026-11-29: ship topics only in 1.7; greetings and idle lines become
+        // live in 1.7.1, rebuilt the export's way. They are still kept and exported.
+        foreach (var (kind, max) in new[] { ("greeting", 0), ("topic", LiveDialogue.Topics), ("idle", 0) })
         {
             var n = 0;
             foreach (var l in approved.Where(l => l["kind"]?.ToString() == kind))
@@ -41,6 +42,7 @@ public partial class CharacterTools
                 var text = LiveDialogue.Plain(string.Join(" ", DialogueStore.Responses(l)));
                 var id = l["id"]?.ToString() ?? "?";
                 if (text.Length >= LiveDialogue.Capacity) { notLive.Add(new { line = id, why = $"longer than {LiveDialogue.Capacity - 1} characters" }); continue; }
+                if (max == 0) { notLive.Add(new { line = id, why = "greetings and idle lines aren't live in the game yet (SkyLink AI 1.7.1); they go into the character's export" }); continue; }
                 if (n >= max) { notLive.Add(new { line = id, why = $"only the first {max} {kind} lines are live" }); continue; }
                 var (info, topic) = kind switch
                 {
@@ -101,15 +103,8 @@ public partial class CharacterTools
                 byte[]? lip = null;
                 if (wav != null) { spoken++; lip = await LiveSay.LipFor(DialogueStore.ClipFolder(slot), wav, l.Text); }
                 else wav = Voice.WavPcm.Silence(DialogueVoice.SecondsFor(l.Text));
-                var infos = l.Kind switch
-                {
-                    "greeting" => new[] { l.Info, LiveDialogue.GreetingInfo(talkSlot, 1) },
-                    "idle" => new[] { l.Info, LiveDialogue.IdleInfo(talkSlot, 1) },
-                    _ => new[] { l.Info },
-                };
-                foreach (var info in infos)
-                    if (LiveDialogue.WriteVoice(LiveDialogue.VoiceRel(voiceType, l.Topic, info), wav, lip) is string note)
-                    { if (note.Contains("next game start")) nextStart = true; else voiceNote = note; }
+                var rel = LiveDialogue.VoiceRel(voiceType, l.Topic, l.Info);
+                if (LiveDialogue.WriteVoice(rel, wav, lip) is string note) { if (note.Contains("next game start")) nextStart = true; else voiceNote = note; }
             }
             if (nextStart) voiceNote ??= "New voice files were made: the lines are heard (and lips move) from the next game start" + (textNote == null ? "; the words show at once." : ".");
             if (standInProblem != null) voiceNote = (voiceNote + " Lip files: " + standInProblem).Trim();
@@ -120,7 +115,7 @@ public partial class CharacterTools
             live = live.Select(l => new { line = l.Id, l.Kind, prompt = l.Prompt, spoken = DialogueStore.Clip(l.Line, 0, DialogueStore.Responses(l.Line)[0]) != null }),
             notLive = notLive.Count == 0 ? null : notLive, spokenLines = spoken,
             game = gameNote, words = textNote, voice = voiceNote,
-            note = "Talk to them in the game: greetings when the player walks up, topics in the dialogue menu, idle lines now and then. The first time needs SkyLink AI 1.7.1's SkyLinkAI.esp and Seq\\SkyLinkAI.seq installed and a game restart.",
+            note = "Talk to them in the game: their topics are in the dialogue menu (greetings and idle lines go into the export; live in SkyLink AI 1.7.1). The first time needs SkyLink AI 1.7.1's SkyLinkAI.esp and Seq\\SkyLinkAI.seq installed and a game restart.",
         };
     }
 }

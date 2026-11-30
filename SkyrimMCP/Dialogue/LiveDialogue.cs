@@ -134,6 +134,26 @@ public static class LiveDialogue
     private static int s_waiting = 1;   // 1: try (set at start and after a refused write)
     private static Timer? s_timer;
 
+    /// <summary>
+    /// BUG-155: greetings and idle lines aren't live in 1.7. A character made live before that (Steam test 2026-11-29) has them taken
+    /// out of its plan, so the plugin puts its greeting and idle faction ranks to 0 at the next load. Run once at server start.
+    /// </summary>
+    public static void TopicsOnly()
+    {
+        foreach (var (key, node) in SlotRegistry.Load())
+        {
+            if (node is not JsonObject entry || entry["talk"]?["plan"] is not JsonObject plan || !int.TryParse(key, out var slot)) continue;
+            if ((plan["greetings"]?.GetValue<int>() ?? 0) == 0 && (plan["idles"]?.GetValue<int>() ?? 0) == 0) continue;
+            var copy = entry.DeepClone().AsObject();
+            var talk = copy["talk"]!.AsObject();
+            talk["plan"]!["greetings"] = 0;
+            talk["plan"]!["idles"] = 0;
+            if (talk["live"] is JsonArray live)
+                foreach (var l in live.OfType<JsonObject>().Where(l => l["kind"]?.ToString() is "greeting" or "idle").ToList()) live.Remove(l);
+            SlotRegistry.Reserve(slot, copy);
+        }
+    }
+
     /// <summary>Writes every live line's words from slots.json. Null when all are in (or none); else why not.</summary>
     public static string? WriteLiveWords()
     {
