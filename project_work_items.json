@@ -7709,9 +7709,13 @@
             {
               "datetime": "2026-11-28T20:45",
               "note": "Asked in the Steam round. Estimate 20-40 human hours; Claude 3-5 h, 1.5-2.5M tokens, plus about 30-53k ElevenLabs credits per character. Cory agreed it goes to 1.8."
+            },
+            {
+              "datetime": "2026-11-29T20:40",
+              "note": "Cory, 2026-11-29: no 1.8 (or 1.7.1); work continues straight to 2.0."
             }
           ],
-          "targetRelease": "1.8",
+          "targetRelease": "2.0",
           "dependsOn": [
             "FEAT-293",
             "FEAT-316"
@@ -7975,9 +7979,13 @@
             {
               "datetime": "2026-11-29T20:05",
               "note": "Correction: the 18:21 'fix' rested on a false meter reading (the bursts were other voices); Cory by ear: Test Son's idle still silent. Settled facts: topic lines (a topic each) are heard in the menu and by Say; an export's greeting and idle (a topic each, own quest) are heard; live greetings and idle lines from the shared SkyLinkHello/SkyLinkIdle topics (32 responses, faction-rank conditions) are silent in the world; quest settings and SEQ are the same as the export's. Cory: ship topics only. 1.7: greetings and idle lines aren't live (kept and exported); existing plans are cleaned at server start. 1.7.1: rebuild them the export's way (a quest with its own greeting and idle topic per dialogue slot)."
+            },
+            {
+              "datetime": "2026-11-29T20:40",
+              "note": "Cory, 2026-11-29: no 1.8 (or 1.7.1); work continues straight to 2.0."
             }
           ],
-          "targetRelease": "1.7.1",
+          "targetRelease": "2.0",
           "dependsOn": [
             "FEAT-316"
           ]
@@ -7997,9 +8005,13 @@
             {
               "datetime": "2026-11-29T18:35",
               "note": "Also: placeatme via ExecuteConsoleCommand gives no refId; SpawnNpc dressed a test woman in a hat that hid the hair under test (an outfit choice for hair tests)."
+            },
+            {
+              "datetime": "2026-11-29T20:40",
+              "note": "Cory, 2026-11-29: no 1.8 (or 1.7.1); work continues straight to 2.0."
             }
           ],
-          "targetRelease": "1.8",
+          "targetRelease": "2.0",
           "dependsOn": []
         },
         {
@@ -8013,9 +8025,13 @@
             {
               "datetime": "2026-11-29T17:10",
               "note": "Logged from the Steam round."
+            },
+            {
+              "datetime": "2026-11-29T20:40",
+              "note": "Cory, 2026-11-29: no 1.8 (or 1.7.1); work continues straight to 2.0."
             }
           ],
-          "targetRelease": "1.8",
+          "targetRelease": "2.0",
           "dependsOn": [
             "FEAT-295",
             "FEAT-318"
@@ -8032,9 +8048,13 @@
             {
               "datetime": "2026-11-29T18:35",
               "note": "Logged from the Steam round."
+            },
+            {
+              "datetime": "2026-11-29T20:40",
+              "note": "Cory, 2026-11-29: no 1.8 (or 1.7.1); work continues straight to 2.0."
             }
           ],
-          "targetRelease": "1.8",
+          "targetRelease": "2.0",
           "dependsOn": []
         }
       ]

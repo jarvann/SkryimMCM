@@ -8,7 +8,7 @@
 # SKSE\Plugins\SkyLinkAI\ so they don't land loose in the Data folder.
 
 param(
-    [string]$Version = "1.6.0",
+    [string]$Version = "1.7.0",
     [string]$OutputDir = "release",
     [string]$VcpkgRoot = "C:\vcpkg"
 )
@@ -101,7 +101,8 @@ with Skyrim SE/AE's runtime engine via an SKSE plugin.
 1. Install with Mod Organizer 2 or Vortex (the installer asks about the
    optional NPC slots, and which AI clients you use, for their setup steps).
    Without a mod manager: copy what's inside "00 Core" into your Skyrim Data
-   folder, SkyLinkAI.esp from "10 NPC slots" if you want the slots, and your
+   folder, the contents of "10 NPC slots" (SkyLinkAI.esp and Seq\SkyLinkAI.seq)
+   if you want the slots, and your
    AI client's folder from "20 AI clients" if you want its steps
 2. Install .NET 10 Runtime if not already installed
 3. Connect your AI client (see below)
@@ -117,7 +118,7 @@ It finds Claude Desktop, Claude Code, Gemini CLI, Google Antigravity, OpenAI
 Codex CLI, Cursor, Windsurf, LM Studio and VS Code, shows what it will add,
 asks, keeps a backup and writes SkyLink's entry with this install's path.
 --check shows what is set up; --remove takes SkyLink out again. For models that
-struggle with about 200 tools, add --tools core (about 50 everyday tools).
+struggle with about 220 tools, add --tools core (about 50 everyday tools).
 Steps for each client: SKSE\Plugins\SkyLinkAI\AI clients\ (when picked in the installer).
 
 ## Claude Desktop Configuration (by hand)
@@ -148,8 +149,15 @@ and earlier.
 2. Open Claude Desktop
 3. Ask Claude to interact with your game!
 
+## Voices (optional)
+Characters you make can speak lines you write with the AI, in an ElevenLabs
+voice. You need your own ElevenLabs account and API key (the Starter plan is
+enough). Ask the AI to open SkyLink's key page: it opens on your own PC
+(127.0.0.1), and the key is kept in Windows Credential Manager, never in a
+chat or a file. Lip sync needs FaceFXWrapper with FonixData.cdf (optional).
+
 ## Features
-- About 200 MCP tools for reading and changing game state
+- About 220 MCP tools for reading and changing game state
 - Player stats, inventory, spells, perks, shouts, appearance
 - Quests, NPCs, followers, weather, world objects, containers, teleport
 - Combat analysis, event system, crash log
@@ -160,9 +168,20 @@ and earlier.
   gold, skills, level, perks, spells, shouts); quest replay
 - Save health: live script pile-ups by mod, save check and clean
   (cleaning needs ReSaver), old saves against a changed load order
-- Characters (new in 1.6): lasting relatives, followers and people to marry
-  (the optional NPC slots keep them in saves), the family story, homes and
-  homesteads, a character exported as their own mod
+- Characters: lasting relatives (who look their age), followers and people to
+  marry (the optional NPC slots keep them in saves), hair changes, daily
+  routines, the family story, homes and homesteads, a character exported as
+  their own mod
+- Voices (new in 1.7, needs your own ElevenLabs key): lines for your
+  characters in a voice you choose, auditioned in the game with subtitles and
+  lip sync, kept as real dialogue (topics live in the game, every line in the
+  character's export). The key is entered on a local page and kept in Windows
+  Credential Manager.
+- Other AI clients (new in 1.7): dotnet SkyLinkLauncher.dll --setup connects
+  Claude Desktop, Claude Code, Gemini CLI, Google Antigravity, Cursor, VS Code,
+  Windsurf, LM Studio or OpenAI Codex CLI; toolSet trims the tool list
+- Token care and save rules (new in 1.7): size notes on large replies, the
+  rules of save-limiting mods checked before saving, ReSaver++ for cleaning
 - Mod building (new in 1.5): patch a mod's script as a small override mod
   (needs the free Creation Kit's compiler), write small plugins, check masters,
   install into Vortex or MO2 and sort with LOOT, plugin limits

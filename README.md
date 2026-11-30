@@ -1,6 +1,6 @@
 # SkyLink AI
 
-A Model Context Protocol (MCP) server that lets AI assistants (Claude, etc.) interact directly with Skyrim SE/AE's runtime engine. About 200 tools for reading and changing game state in real time: player stats, inventory, quests, NPCs, world, combat, building and matching a character's face (experimental), save health, mod building and crash care, and (new in 1.6) characters: relatives, followers and people to marry who stay in your game, the family's story, homes and homesteads, and exporting a character as their own mod.
+A Model Context Protocol (MCP) server that lets AI assistants (Claude, etc.) interact directly with Skyrim SE/AE's runtime engine. About 220 tools for reading and changing game state in real time: player stats, inventory, quests, NPCs, world, combat, building and matching a character's face (experimental), save health, mod building and crash care, characters (relatives, followers and people to marry who stay in your game, their homes, exported as their own mod), and (new in 1.7) voices: lines for your characters spoken in an ElevenLabs voice and kept as real dialogue, plus daily routines and setup for other AI clients.
 
 ## Architecture
 
@@ -26,7 +26,8 @@ Claude Desktop <--stdio--> SkyLinkLauncher <--stdio/MCP--> C# MCP Server <--name
 | **Hair and body** *(experimental)* | Hair picker by shape (contact sheets, no in-game cycling), body proportions, RaceMenu body morphs and overlays (OBody-aware) |
 | **Utility** | Console commands with output, form search, load order, volume (with snapshot and restore), screenshots, crash log and SkyLink's crash recorder, Skyrim guidebook (UESP), notes and goals |
 | **Save health** | StackReport (live script pile-ups by mod), CheckSave and ListSaves (SkyLink's own save reader), CleanSave and CleanAndReload (through ReSaver), CompareSaveToLoadOrder (removed, renamed and changed mods, changed scripts), ArchiveSaves, RepairCharacterId |
-| **Characters** *(new in 1.6)* | Lasting characters (SpawnNpc) with the player's face or a template's, follower, marriage and attraction asked first; NPC slots kept by saves (optional `SkyLinkAI.esp`); Player Family roles; the family story; homes, the family home and the spouse's home; homestead layouts built, saved and removed (site survey, land clearing); requirements, standalone export and finalizing; message boxes |
+| **Characters** | Lasting characters (SpawnNpc) with the player's face or a template's, relatives that look their age, follower, marriage and attraction asked first; NPC slots kept by saves (optional `SkyLinkAI.esp`); hair and head parts changed on them; Player Family roles; the family story; homes, the family home and the spouse's home; homestead layouts built, saved and removed (site survey, land clearing); daily routines *(1.7)*; requirements, standalone export and finalizing; message boxes |
+| **Voices and dialogue** *(new in 1.7, needs your ElevenLabs key)* | Voices from your account or ElevenLabs' Voice Library, lines spoken at the character in the game, takes kept, credits shown; a character's own greetings, topics and idle lines written with you and auditioned in game with subtitles and lip sync; approved topics as live dialogue; every line in the character's exported mod. The key is entered on a local page and kept in Windows Credential Manager |
 | **Mod building** *(new in 1.5)* | Creation Kit detection, Papyrus compiling with imports resolved (MO2- and BSA-aware), a mod's script source (loose or from its BSA), override mods packaged for Vortex or MO2, small plugins (ESP or light ESPFE) written from scratch, masters and dependency checks, install into the load order with a LOOT sort, plugin limits and light-flag eligibility |
 | **Crash and runaway care** *(new in 1.5)* | Known crash patterns with the likely mod and fix, Windows crash dumps for crashes Crash Logger misses, LOOT's notes on your plugins (dirty, incompatible, missing requirements), cleaning dirty plugins with SSEEdit, StopRunaway (ends a runaway update loop for the session), the restart cycle (save, quit, relaunch through SKSE or MO2) and new games from the main menu |
 | **Papyrus** | Function catalog, function lookup, VM call bridge, MCM Recorder playback |
@@ -48,6 +49,9 @@ Each kind of action has its own rule, applied by the tool itself, and `GetGameSa
 - **Character blueprint**: one call exports the whole character, with portable form IDs that survive a load-order change
 - **Event system**: 17 event types with noise filtering
 - **Hot reload**: both the plugin's logic and the server update while the game and Claude Desktop keep running
+- **Other AI clients** *(1.7)*: `dotnet SkyLinkLauncher.dll --setup` connects Claude Desktop, Claude Code, Gemini CLI, Google Antigravity, Cursor, VS Code, Windsurf, LM Studio or OpenAI Codex CLI; `toolSet` trims the tool list for smaller models
+- **Token care** *(1.7)*: large replies carry a size note and a cheaper way to ask; GetTokenUse shows what SkyLink has cost the conversation
+- **Save rules** *(1.7)*: save-limiting mods' rules are checked before SkyLink saves
 
 ## Requirements
 
@@ -58,12 +62,13 @@ Each kind of action has its own rule, applied by the tool itself, and `GetGameSa
 - **.NET 10 Runtime** ([download](https://dotnet.microsoft.com/download/dotnet/10.0))
 - **Claude Desktop** ([claude.ai/desktop](https://claude.ai/desktop))
 - **RaceMenu** (optional): needed for the face builder, presets, sculpting, body morphs and overlays. The native appearance tools (hair colour, skin tone, head parts) work without it.
+- **ElevenLabs account** (optional): for voices. Your own API key, entered on SkyLink's local key page; the Starter plan is enough. FaceFXWrapper with FonixData.cdf (optional) adds lip sync.
 
 ## Installation
 
-1. Install with MO2 or Vortex: the installer (FOMOD) asks about the optional NPC slots (`SkyLinkAI.esp`, selected by default; a light plugin that lets characters the AI creates be kept in saves). Without a mod manager, copy what's inside `00 Core` into your Skyrim `Data` folder, and `SkyLinkAI.esp` from `10 NPC slots` if you want the slots
+1. Install with MO2 or Vortex: the installer (FOMOD) asks about the optional NPC slots (`SkyLinkAI.esp` with `Seq\SkyLinkAI.seq`, selected by default; a light plugin that lets characters the AI creates be kept in saves and speak their own lines), and which AI clients you use (it installs their setup steps). Without a mod manager, copy what's inside `00 Core` into your Skyrim `Data` folder, and the contents of `10 NPC slots` if you want the slots
 2. Install .NET 10 Runtime if not already installed
-3. Configure Claude Desktop (see below)
+3. Connect your AI client: run `dotnet "<SKYRIM_PATH>\Data\SKSE\Plugins\SkyLinkAI_Launcher\SkyLinkLauncher.dll" --setup` (it shows what it will add and asks first), or configure Claude Desktop by hand (see below)
 4. Launch Skyrim via SKSE, then open Claude Desktop
 
 ## Claude Desktop Configuration
@@ -106,7 +111,7 @@ The launcher runs the MCP server (`SkyLinkAI_Server\SkyrimMCP.dll`) and restarts
 "What Papyrus functions does the Experience mod expose?"
 ```
 
-With about 200 tools covering player state, inventory, quests, NPCs, world interaction, combat, economy, magic, events, mod building, crash care, and a Papyrus VM bridge to 3,000+ mod functions — if Skyrim can do it, Claude can probably help.
+With about 220 tools covering player state, inventory, quests, NPCs, world interaction, combat, economy, magic, events, mod building, crash care, and a Papyrus VM bridge to 3,000+ mod functions — if Skyrim can do it, Claude can probably help.
 
 See **[USAGE.md](USAGE.md)** for the full tool reference and advanced features.
 
@@ -129,7 +134,7 @@ dotnet build SkyrimMCP
 dotnet build SkyLinkLauncher
 
 # Or build release package
-.\build_release.ps1 -Version "1.6.0"
+.\build_release.ps1 -Version "1.7.0"
 ```
 
 ## Project Structure

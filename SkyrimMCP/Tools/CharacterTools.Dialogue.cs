@@ -118,10 +118,10 @@ public partial class CharacterTools
                 ? new
                 {
                     dialogueSlot = talk["slot"]?.GetValue<int>(), lines = (talk["live"] as JsonArray ?? []).Select(x => x?["line"]?.ToString()),
-                    note = "Live in the game: the dialogue menu's topics (greetings and idle lines go into the export; live in SkyLink AI 1.7.1). The first time needs SkyLink AI 1.7's SkyLinkAI.esp " +
+                    note = "Live in the game: the dialogue menu's topics (greetings and idle lines go into the export; live in a later version). The first time needs SkyLink AI 1.7's SkyLinkAI.esp " +
                            "(and Seq\\SkyLinkAI.seq) and a game restart; new voice files are heard from the next start.",
                 }
-                : (object)"None yet: approved topics become live dialogue (up to 4; greetings and idle lines go into the export, live in SkyLink AI 1.7.1).",
+                : (object)"None yet: approved topics become live dialogue (up to 4; greetings and idle lines go into the export, live in a later version).",
             speech = ready ? $"ready{((entry?["ttsVoice"]?.ToString() ?? Voice.CharacterVoices.VoiceOf(refId)) is string v ? $" (voice {v})" : ": choose a voice with SetElevenLabsVoice, or give ttsVoice in AuditionCharacterLine")}" : why,
             note = lines.Count == 0 ? "No lines yet: WriteCharacterLine adds them." : "Approved lines go into ExportCharacter's mod as the character's own dialogue.",
         };
