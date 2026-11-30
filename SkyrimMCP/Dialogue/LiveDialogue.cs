@@ -136,23 +136,24 @@ public static class LiveDialogue
 
     /// <summary>
     /// BUG-155: greetings and idle lines aren't live in 1.7. A character made live before that (Steam test 2026-11-29) has them taken
-    /// out of its plan, so the plugin puts its greeting and idle faction ranks to 0 at the next load. Run once at server start.
+    /// out of its plan, so the plugin puts its greeting and idle faction ranks to 0 at the next load. Run at server start and before
+    /// a character's lines are listed or made live (a write the first time can fail).
     /// </summary>
-    public static void TopicsOnly()
+    public static void TopicsOnly() => SlotRegistry.Change(all =>
     {
-        foreach (var (key, node) in SlotRegistry.Load())
+        var changed = false;
+        foreach (var (_, node) in all)
         {
-            if (node is not JsonObject entry || entry["talk"]?["plan"] is not JsonObject plan || !int.TryParse(key, out var slot)) continue;
+            if (node?["talk"] is not JsonObject talk || talk["plan"] is not JsonObject plan) continue;
             if ((plan["greetings"]?.GetValue<int>() ?? 0) == 0 && (plan["idles"]?.GetValue<int>() ?? 0) == 0) continue;
-            var copy = entry.DeepClone().AsObject();
-            var talk = copy["talk"]!.AsObject();
-            talk["plan"]!["greetings"] = 0;
-            talk["plan"]!["idles"] = 0;
+            plan["greetings"] = 0;
+            plan["idles"] = 0;
             if (talk["live"] is JsonArray live)
                 foreach (var l in live.OfType<JsonObject>().Where(l => l["kind"]?.ToString() is "greeting" or "idle").ToList()) live.Remove(l);
-            SlotRegistry.Reserve(slot, copy);
+            changed = true;
         }
-    }
+        return changed;
+    });
 
     /// <summary>Writes every live line's words from slots.json. Null when all are in (or none); else why not.</summary>
     public static string? WriteLiveWords()

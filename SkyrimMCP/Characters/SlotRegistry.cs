@@ -85,6 +85,25 @@ public static class SlotRegistry
         }
     }
 
+    /// <summary>
+    /// Edits the whole registry in one write (edit returns whether it changed anything). slots.json lives in Documents, often under
+    /// OneDrive, which holds a file it has just picked up for a moment: the write is tried a few times (Steam test 2026-11-29: a
+    /// second write right after the first failed). Returns whether it changed and was written.
+    /// </summary>
+    public static bool Change(Func<JsonObject, bool> edit)
+    {
+        lock (Gate)
+        {
+            var all = Load();
+            if (!edit(all)) return false;
+            for (var attempt = 1; ; attempt++)
+            {
+                try { Save(all); return true; }
+                catch (IOException) when (attempt < 6) { Thread.Sleep(250 * attempt); }
+            }
+        }
+    }
+
     public static void Reserve(int slot, JsonObject entry)
     {
         var all = Load();

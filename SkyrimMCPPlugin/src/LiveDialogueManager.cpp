@@ -97,7 +97,7 @@ namespace SkyrimMCP::LiveDialogueManager {
             const int slot = plan.value("slot", -1);
             if (slot < 0 || slot >= kSlots) return {{"error", std::format("dialogue slot {} isn't 0 to {}", slot, kSlots - 1)}};
             if (!Faction(slot, 0) || !AuditionTopic(slot))
-                return {{"error", "SkyLinkAI.esp in this game has no live dialogue (it is older than SkyLink AI 1.7.1): install the new plugin and its Seq file, and restart"}};
+                return {{"error", "SkyLinkAI.esp in this game has no live dialogue (it is older than SkyLink AI 1.7): install the new plugin and its Seq file, and restart"}};
             changed |= RemoveOthers(npc, actor, slot) > 0;
             const char* keys[3] = { "greetings", "topics", "idles" };
             for (int kind = 0; kind < 3; ++kind) {
