@@ -244,6 +244,43 @@ Limits: proportions can match closely, but a likeness also depends on soft tissu
 and arm length are reported, not compared. Changing head parts on followers with pre-built faces is refused (their face
 breaks after a restart).
 
+## Voices and Dialogue (1.7)
+
+Needs your own ElevenLabs account. Ask the AI to open the key page: it runs on your PC (127.0.0.1) and the key goes into Windows
+Credential Manager, never into the chat.
+
+```
+"Open the key page so I can add my ElevenLabs key"
+"Find an old Nord woman's voice in the Voice Library and give it to my grandmother"
+"Have her say: 'You're home late again.'"          (SpeakLine: cost asked first for long lines)
+"Write a greeting and a 'Where are you from?' topic for Test Father, then let me hear them"
+"Keep that one"                                      (approved topics become live dialogue)
+"How many credits do I have left?"                   (VoiceQuota)
+```
+
+- Lines are auditioned at the character in the game (subtitles, lip sync when FaceFXWrapper is installed).
+- Approved topics (up to four per character) are live in `SkyLinkAI.esp`: words at once, voice from the next game start.
+  Greetings and idle lines are kept and go into the character's export; they aren't live yet.
+- `ExportCharacter` writes every approved line into the character's own mod.
+
+## Routines (1.7)
+
+```
+"Give my grandfather a daily routine: he works here by day and sleeps at home"
+"What is he doing now?"                              (ListCharacterBehaviour)
+"Clear his routine"                                  (removes the markers SkyLink made)
+```
+
+Routines: daily, stay, guard, travel; hours, meals and bedtime can be set.
+
+## Other AI Clients and Token Care (1.7)
+
+- `dotnet SkyLinkLauncher.dll --setup` connects an AI client (it shows what it will add and asks); `--check`, `--remove`;
+  `--tools core` gives about 50 everyday tools to clients or models that struggle with the full list.
+- Large replies carry a size note and a cheaper way to ask; a very large one waits for `GetHeldReply`. `GetTokenUse` shows what
+  SkyLink has cost the conversation.
+- `GetSaveRules` lists the rules of save-limiting mods; SkyLink checks them before it saves.
+
 ## Troubleshooting
 
 ### "Cannot connect to Skyrim"

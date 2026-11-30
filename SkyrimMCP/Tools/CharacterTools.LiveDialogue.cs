@@ -8,7 +8,7 @@ namespace SkyrimMCP.Tools;
 /// <summary>
 /// FEAT-316: keeps a made character's live dialogue in step with their approved lines (see <see cref="LiveDialogue"/>). Called when a
 /// line is approved, changed or removed. A character gets one of the 16 dialogue slots the first time it has approved lines and keeps
-/// it until removed (RemoveSpawnedNpc); its first four topics are live; greetings and idle lines wait for 1.7.1 (BUG-155).
+/// it until removed (RemoveSpawnedNpc); its first four topics are live; greetings and idle lines wait for a later version (BUG-155).
 /// </summary>
 public partial class CharacterTools
 {
@@ -34,7 +34,7 @@ public partial class CharacterTools
         // BUG-155 (Steam test 2026-11-29): greetings and idle lines from the shared SkyLinkHello/SkyLinkIdle topics show their subtitle
         // and move the lips but make no sound when said in the world (Say, idle chatter); topic lines (a topic each) and an export's
         // lines (a topic each, in its own quest) are heard. Cory, 2026-11-29: ship topics only in 1.7; greetings and idle lines become
-        // live in 1.7.1, rebuilt the export's way. They are still kept and exported.
+        // live in a later version (2.0), rebuilt the export's way. They are still kept and exported.
         foreach (var (kind, max) in new[] { ("greeting", 0), ("topic", LiveDialogue.Topics), ("idle", 0) })
         {
             var n = 0;
@@ -43,7 +43,7 @@ public partial class CharacterTools
                 var text = LiveDialogue.Plain(string.Join(" ", DialogueStore.Responses(l)));
                 var id = l["id"]?.ToString() ?? "?";
                 if (text.Length >= LiveDialogue.Capacity) { notLive.Add(new { line = id, why = $"longer than {LiveDialogue.Capacity - 1} characters" }); continue; }
-                if (max == 0) { notLive.Add(new { line = id, why = "greetings and idle lines aren't live in the game yet (SkyLink AI 1.7.1); they go into the character's export" }); continue; }
+                if (max == 0) { notLive.Add(new { line = id, why = "greetings and idle lines aren't live in the game yet (a later SkyLink version); they go into the character's export" }); continue; }
                 if (n >= max) { notLive.Add(new { line = id, why = $"only the first {max} {kind} lines are live" }); continue; }
                 var (info, topic) = kind switch
                 {
@@ -116,7 +116,7 @@ public partial class CharacterTools
             live = live.Select(l => new { line = l.Id, l.Kind, prompt = l.Prompt, spoken = DialogueStore.Clip(l.Line, 0, DialogueStore.Responses(l.Line)[0]) != null }),
             notLive = notLive.Count == 0 ? null : notLive, spokenLines = spoken,
             game = gameNote, words = textNote, voice = voiceNote,
-            note = "Talk to them in the game: their topics are in the dialogue menu (greetings and idle lines go into the export; live in SkyLink AI 1.7.1). The first time needs SkyLink AI 1.7's SkyLinkAI.esp and Seq\\SkyLinkAI.seq installed and a game restart.",
+            note = "Talk to them in the game: their topics are in the dialogue menu (greetings and idle lines go into the export; live in a later version). The first time needs SkyLink AI 1.7's SkyLinkAI.esp and Seq\\SkyLinkAI.seq installed and a game restart.",
         };
     }
 }
