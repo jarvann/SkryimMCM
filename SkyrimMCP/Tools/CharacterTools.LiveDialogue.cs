@@ -17,6 +17,7 @@ public partial class CharacterTools
     /// <summary>Applies the character's approved lines as live dialogue. Returns what is live and anything left for later, or null when it has no lines.</summary>
     private async Task<object?> SyncLiveDialogue(int slot, string refId)
     {
+        try { LiveDialogue.TopicsOnly(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }   // BUG-155
         if (SlotRegistry.Load()[slot.ToString()] is not JsonObject character) return null;
         JsonObject? lines;
         try { lines = DialogueStore.Existing(slot, refId); }
@@ -115,7 +116,7 @@ public partial class CharacterTools
             live = live.Select(l => new { line = l.Id, l.Kind, prompt = l.Prompt, spoken = DialogueStore.Clip(l.Line, 0, DialogueStore.Responses(l.Line)[0]) != null }),
             notLive = notLive.Count == 0 ? null : notLive, spokenLines = spoken,
             game = gameNote, words = textNote, voice = voiceNote,
-            note = "Talk to them in the game: their topics are in the dialogue menu (greetings and idle lines go into the export; live in SkyLink AI 1.7.1). The first time needs SkyLink AI 1.7.1's SkyLinkAI.esp and Seq\\SkyLinkAI.seq installed and a game restart.",
+            note = "Talk to them in the game: their topics are in the dialogue menu (greetings and idle lines go into the export; live in SkyLink AI 1.7.1). The first time needs SkyLink AI 1.7's SkyLinkAI.esp and Seq\\SkyLinkAI.seq installed and a game restart.",
         };
     }
 }

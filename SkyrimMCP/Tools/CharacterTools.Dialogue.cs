@@ -96,6 +96,7 @@ public partial class CharacterTools
     public object ListCharacterLines(string refId)
     {
         refId = refId.Trim();
+        try { LiveDialogue.TopicsOnly(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }   // BUG-155
         if (SlotEntry(refId) is not (var slot, var character)) return new { error = NotASlot };
         JsonObject? entry;
         try { entry = DialogueStore.Existing(slot, refId); }
@@ -117,7 +118,7 @@ public partial class CharacterTools
                 ? new
                 {
                     dialogueSlot = talk["slot"]?.GetValue<int>(), lines = (talk["live"] as JsonArray ?? []).Select(x => x?["line"]?.ToString()),
-                    note = "Live in the game: greetings, the dialogue menu's topics and idle lines. The first time needs SkyLink AI 1.7.1's SkyLinkAI.esp " +
+                    note = "Live in the game: the dialogue menu's topics (greetings and idle lines go into the export; live in SkyLink AI 1.7.1). The first time needs SkyLink AI 1.7's SkyLinkAI.esp " +
                            "(and Seq\\SkyLinkAI.seq) and a game restart; new voice files are heard from the next start.",
                 }
                 : (object)"None yet: approved topics become live dialogue (up to 4; greetings and idle lines go into the export, live in SkyLink AI 1.7.1).",
