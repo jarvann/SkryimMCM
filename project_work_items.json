@@ -5771,7 +5771,7 @@
         {
           "id": "FEAT-291",
           "type": "feature",
-          "status": "in-progress",
+          "status": "complete",
           "priority": "low",
           "title": "Small diagnostics polish from round C",
           "description": "StackReport says once when a handler flagged in earlier calls has cleared ('X: cleared, 0 left'). SculptFace's moved entries name each host's source (loose or bsa), as FindHairstyles does. A notifications setting (off / normal / verbose) if Cory wants it.",
@@ -5791,6 +5791,10 @@
             {
               "datetime": "2026-11-28T20:45",
               "note": "Steam round (section 13): partly. SculptFace sources pass; StackReport's 'cleared' message not testable (no script pile-up). TakeScreenshot now moves the game's screenshot index past existing files (no overwrite) and KeepScreenshot waits for a finished file; the preview retries 4 times (intermittent 'An object could not be created' not seen since)."
+            },
+            {
+              "datetime": "2026-11-29T20:10",
+              "note": "1.7 Steam round closed: partly (StackReport's 'cleared' wording not tested; StopRunaway not run). Accepted for release."
             }
           ],
           "targetRelease": "1.7",
@@ -5855,7 +5859,7 @@
         {
           "id": "FEAT-293",
           "type": "feature",
-          "status": "in-progress",
+          "status": "complete",
           "priority": "medium",
           "title": "Voice lines for a follower, auditioned live (ElevenLabs)",
           "stretch": true,
@@ -5876,6 +5880,10 @@
             {
               "datetime": "2026-11-28T20:45",
               "note": "Steam round (section 10): failed on two points handed to FEAT-316: no real subtitle when SpeakLine/PlayVoiceLine plays in game, and played lines overlap the character's own chatter. Passed: search, cost question, approve, lip file, remove, quota, creditsUsed (added after the round started). Fixed during the round: multi-word voice search (synonyms, 'male' not inside 'female'), retries on a dropped connection. Open, seen once: the first SpeakLine reported 'played on PC speakers' but was silent. Added at Cory's request: SearchVoiceLibrary and AddLibraryVoice (ElevenLabs Voice Library, shared voices; added voices keep their library name, English first); passed, Jane added and used for the installed Test Grandmother. About 430 credits used in the round."
+            },
+            {
+              "datetime": "2026-11-29T20:10",
+              "note": "1.7 Steam round closed: voice lines pass with live topic lines (bugs 11, 16, 17). First SpeakLine silent once (bug 19) not seen again."
             }
           ],
           "targetRelease": "1.7",
@@ -5887,7 +5895,7 @@
         {
           "id": "FEAT-294",
           "type": "feature",
-          "status": "in-progress",
+          "status": "complete",
           "priority": "medium",
           "title": "Custom follower dialogue: auditioned live, written into the exported mod",
           "stretch": true,
@@ -5912,6 +5920,10 @@
             {
               "datetime": "2026-11-29T18:35",
               "note": "Day 2: the installed exported Test Grandmother's idle line is heard. Waiting: her voice (Jane), lips and routine, Cory's look."
+            },
+            {
+              "datetime": "2026-11-29T20:10",
+              "note": "1.7 Steam round closed: installed export speaks, lips move, idle line heard. Its voice stays the one it was recorded with (re-voicing is FEAT-317, 1.8). Routine on the installed copy not judged."
             }
           ],
           "targetRelease": "1.7",
@@ -5923,7 +5935,7 @@
         {
           "id": "FEAT-295",
           "type": "feature",
-          "status": "in-progress",
+          "status": "complete",
           "priority": "low",
           "title": "Live AI behaviour beyond the defaults (package overrides and carrier packages)",
           "stretch": true,
@@ -5948,6 +5960,10 @@
             {
               "datetime": "2026-11-29T17:10",
               "note": "Re-checked day 2: markersRemoved 1 after ClearCharacterBehaviour (bug 24 passed); Test Grandfather's daily routine walked him from Lakeview Manor to the shore marker at 08:30."
+            },
+            {
+              "datetime": "2026-11-29T20:10",
+              "note": "1.7 Steam round closed: passed."
             }
           ],
           "targetRelease": "1.7",
@@ -7650,7 +7666,7 @@
         {
           "id": "FEAT-316",
           "type": "feature",
-          "status": "in-progress",
+          "status": "complete",
           "priority": "medium",
           "title": "Live dialogue for made characters: approved lines become real topics in SkyLinkAI.esp",
           "description": "SkyLinkAI.esp carries a pool of 16 dialogue slots (0xB90-0xD0D: topics, INFO records and voice paths). Approving a greeting, topic or idle line for a made character fills a slot, writes the voice file to its path, and (because INFO text is read from the plugin on demand) the text shows at once; voice after the next restart. AuditionCharacterLine plays a line through the game's own Say, so it gets a real subtitle and holds the character's chatter (bugs 16, 17 from the Steam round). Risks: SkyLink writes into the installed SkyLinkAI.esp while the game runs (file lock), mod managers may notice the change (Vortex hardlink, staging).",
@@ -7670,6 +7686,10 @@
             {
               "datetime": "2026-11-29T20:05",
               "note": "Cory, 2026-11-29: 1.7 ships live topic lines only (proven: voice, lips, subtitles, speaker name, no chatter over them). Greetings and idle lines become live in 1.7.1 (BUG-155)."
+            },
+            {
+              "datetime": "2026-11-29T20:10",
+              "note": "1.7 Steam round closed (Cory, 2026-11-29 20:06). As shipped, topics only: passed on both men by ear and meter (voice, lips, subtitles, speaker name, no chatter over the line). The start-up clean-up of greetings/idle lines now edits every slot in one retried write (OneDrive held slots.json once). Not verified: words waiting for the game to let go of SkyLinkAI.esp (RestartGame path)."
             }
           ],
           "targetRelease": "1.7",
@@ -7879,6 +7899,10 @@
             {
               "datetime": "2026-11-28T20:45",
               "note": "Steam round (section 6): not tested; no race and sex near 25 slots, parked at Cory's choice."
+            },
+            {
+              "datetime": "2026-11-29T20:10",
+              "note": "1.7 Steam round closed: not testable cheaply (needs about 22 more characters of one race and sex). Shipped untested in game."
             }
           ],
           "targetRelease": "1.7",
@@ -7903,6 +7927,10 @@
             {
               "datetime": "2026-11-29T18:35",
               "note": "Day 2 evening: CurrentFollowerFaction (0005C84E) went missing in a running session ('not found' at 17:14:23, SpawnNpc 'follower factions weren't found', SearchForms access violation, then a crash loading a save in faction data). Not reproduced after a fresh start. SkyLink writes no follower faction in that window (SetHome at 17:14:11 changes packages and location only; both men had lost the teammate flag across the 17:09/17:11 reloads after hug bleed-outs). Lead: the hug mod with AlternateDeathMod. Also: Test Son follows with no teammate flag and faction rank -2 (Nether's Follower Framework's own system, likely)."
+            },
+            {
+              "datetime": "2026-11-29T20:10",
+              "note": "1.7 Steam round closed: Test Son follows in a clean session (by behaviour). Cause of the lost follower faction in one session still open; lead: hug mod + AlternateDeathMod."
             }
           ],
           "targetRelease": "1.7",
