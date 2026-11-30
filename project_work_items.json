@@ -8871,6 +8871,11 @@
       "version": "1.6.0",
       "date": "2026-11-26",
       "notes": "Characters: SpawnNpc (lasting characters, NPC slots in the optional SkyLinkAI.esp), followers, marriage, attraction, Player Family, FamilyStory, homes and homestead layouts, CharacterRequirements, ExportCharacter, FinalizeCharacter, ListFaceSliders, message boxes, GetGameEnvironment; saves listed under the character in the Load menu; one character across race-menu IDs. Tested on Steam 1.7.104 and GOG 1.6.1179 (MO2), last pass by the overnight self-test. GitHub v1.6.0 (SkyLinkAI-v1.6.0.zip, 21.8 MB). Nexus 1.6.0 published 2026-11-26 (file over 1.5.0, changelog, sticky, summary and long description with Characters and Face, hair and body sections)."
+    },
+    {
+      "version": "1.7.0",
+      "date": "2026-11-29",
+      "notes": "Voices: ElevenLabs voices on the player's own key (local key page, Windows Credential Manager), Voice Library search and add, lines spoken at the character, a character's own lines auditioned in game, approved topics as live dialogue in SkyLinkAI.esp (greetings and idle lines not live: BUG-155, now 2.0), every line exported; routines (daily, stay, guard, travel); hair and head parts on made characters; relatives look their age; launcher --setup for nine AI clients, installer AI-clients page, toolSet, token care; save rules; ReSaver++; journal notes; elevation message. 22 new tools, 224 in all. Tested on Steam 1.7.104 (Vortex); GOG not run this round. GitHub v1.7.0 (SkyLinkAI-v1.7.0.zip, 22.2 MB, sha256 46c0c773...718f). Nexus: pending Cory."
     }
   ],
   "releasePlan": {
